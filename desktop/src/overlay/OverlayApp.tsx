@@ -49,19 +49,25 @@ export function OverlayApp() {
   };
 
   const latest = caption.rows.at(-1);
-  if (!caption.visible || latest === undefined || (latest.translatedText === '' && latest.sourceText === '')) {
-    return null;
-  }
+  if (!caption.visible) return null;
+  const hasCaption = latest !== undefined && (latest.translatedText !== '' || latest.sourceText !== '');
 
   return (
     <div
-      className={`overlay-root ${faded ? 'faded' : ''}`}
+      className={`overlay-root ${faded && hasCaption ? 'faded' : ''}`}
       onMouseDown={startDrag}
       style={{ fontSize: caption.fontSize }}
     >
-      <div className="overlay-line">{latest.translatedText || latest.sourceText}</div>
-      {caption.showSource && latest.translatedText !== '' && (
-        <div className="overlay-source">{latest.sourceText}</div>
+      <div className="overlay-grip" title="Kéo để di chuyển">⠿</div>
+      {hasCaption ? (
+        <>
+          <div className="overlay-line">{latest.translatedText || latest.sourceText}</div>
+          {caption.showSource && latest.translatedText !== '' && (
+            <div className="overlay-source">{latest.sourceText}</div>
+          )}
+        </>
+      ) : (
+        <div className="overlay-empty">Chưa có phụ đề — bấm Bắt đầu phụ đề</div>
       )}
     </div>
   );

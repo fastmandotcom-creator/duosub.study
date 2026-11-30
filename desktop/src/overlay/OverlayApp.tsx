@@ -48,6 +48,14 @@ export function OverlayApp() {
     }
   };
 
+  /** Quick hide — big-tech pattern: a visible close affordance, no hotkey memorisation required. */
+  const hide = (event: MouseEvent) => {
+    event.stopPropagation(); // never start a drag when clicking the close button
+    if ('__TAURI_INTERNALS__' in window) {
+      void import('@tauri-apps/api/core').then(({ invoke }) => invoke('toggle_caption_window'));
+    }
+  };
+
   const latest = caption.rows.at(-1);
   if (!caption.visible) return null;
   const hasCaption = latest !== undefined && (latest.translatedText !== '' || latest.sourceText !== '');
@@ -58,6 +66,7 @@ export function OverlayApp() {
       onMouseDown={startDrag}
       style={{ fontSize: caption.fontSize }}
     >
+      <button className="overlay-hide" onMouseDown={(e) => e.stopPropagation()} onClick={hide} title="Ẩn phụ đề (hiện lại: ⌥⇧O hoặc click tray)">×</button>
       <div className="overlay-grip" title="Kéo để di chuyển">⠿</div>
       {hasCaption ? (
         <>

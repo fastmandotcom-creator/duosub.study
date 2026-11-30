@@ -209,6 +209,12 @@ input[type='range'] { padding: 0; accent-color: var(--accent); }
   position: absolute; top: 4px; right: 10px; font-size: 12px; color: rgba(255,255,255,.45);
   cursor: grab; line-height: 1;
 }
+.overlay-hide {
+  position: absolute; top: 2px; left: 8px; border: 0; background: transparent;
+  color: rgba(255,255,255,.55); cursor: pointer; font-size: 16px; line-height: 1;
+  padding: 2px 5px; border-radius: 5px;
+}
+.overlay-hide:hover { background: rgba(255,255,255,.12); color: #fff; }
 .overlay-empty { color: rgba(255,255,255,.55); font-size: .72em; font-style: italic; }
 .overlay-line {
   font-weight: 650; text-shadow: 0 2px 8px #000;

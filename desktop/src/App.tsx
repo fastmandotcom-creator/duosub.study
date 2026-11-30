@@ -146,36 +146,28 @@ export default function App() {
 
   if (!onboardingDone) return <Onboarding />;
 
+  // The main window is now a compact on-demand settings window: horizontal tabs, no sidebar.
   return (
-    <div className="app-shell">
-      <aside className="sidebar">
-        <div className="brand">
-          <div className="brand-mark small">D</div>
-          <div>
-            <strong>{translate(locale, 'appName')}</strong>
-            <small>v{version}</small>
-          </div>
+    <div className="compact-shell">
+      <header className="compact-header">
+        <div className="compact-brand">
+          <span className="brand-mark small">D</span>
+          <span>{translate(locale, 'appName')} <small>v{version}</small></span>
         </div>
-        <nav>
-          {VIEWS.map((item) => (
-            <button
-              key={item}
-              className={`nav-item ${view === item ? 'active' : ''}`}
-              onClick={() => setView(item)}
-            >
-              <span className="nav-icon">
-                {item === 'live' ? '◉' : item === 'history' ? '▤' : item === 'settings' ? '⚙' : '✚'}
-              </span>
-              {translate(locale, `tab${item.charAt(0).toUpperCase()}${item.slice(1)}` as Parameters<typeof translate>[1])}
-            </button>
-          ))}
-        </nav>
-        <div className="sidebar-footer">
-          <StatusPill compact />
-          <small>{translate(locale, 'tagline')}</small>
-        </div>
-      </aside>
-      <main className="content">
+        <StatusPill compact />
+      </header>
+      <nav className="compact-tabs">
+        {VIEWS.map((item) => (
+          <button
+            key={item}
+            className={view === item ? 'active' : ''}
+            onClick={() => setView(item)}
+          >
+            {translate(locale, `tab${item.charAt(0).toUpperCase()}${item.slice(1)}` as Parameters<typeof translate>[1])}
+          </button>
+        ))}
+      </nav>
+      <main className="compact-content">
         {view === 'live' && <LiveView />}
         {view === 'history' && <HistoryView />}
         {view === 'settings' && <SettingsView />}

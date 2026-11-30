@@ -16,15 +16,29 @@ const EMPTY: OverlayCaption = { rows: [], visible: false, showSource: true, font
 
 export function OverlayApp() {
   const [caption, setCaption] = useState<OverlayCaption>(EMPTY);
+  const [faded, setFaded] = useState(false);
 
   useEffect(() => {
     let unlistenA: () => void = () => undefined;
     let unlistenB: () => void = () => undefined;
-    void listenSafe<OverlayCaption>('duosub:caption', (payload) => setCaption(payload)).then((fn) => { unlistenA = fn; });
+    let idle: ReturnType<typeof setTimeout> | null = null;
+    const armIdle = () => {
+      if (idle !== null) clearTimeout(idle);
+      setFaded(false);
+      idle = setTimeout(() => setFaded(true), 8_000);
+    };
+    void listenSafe<OverlayCaption>('duosub:caption', (payload) => {
+      setCaption(payload);
+      armIdle();
+    }).then((fn) => { unlistenA = fn; });
     void listenSafe<{ visible: boolean }>('duosub:overlay-visibility', (payload) =>
       setCaption((current) => ({ ...current, visible: payload.visible })),
     ).then((fn) => { unlistenB = fn; });
-    return () => { unlistenA(); unlistenB(); };
+    return () => {
+      unlistenA();
+      unlistenB();
+      if (idle !== null) clearTimeout(idle);
+    };
   }, []);
 
   const startDrag = (event: MouseEvent) => {
@@ -41,7 +55,7 @@ export function OverlayApp() {
 
   return (
     <div
-      className="overlay-root"
+      className={`overlay-root ${faded ? 'faded' : ''}`}
       onMouseDown={startDrag}
       style={{ fontSize: caption.fontSize }}
     >

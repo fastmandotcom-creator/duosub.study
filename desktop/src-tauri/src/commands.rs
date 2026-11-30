@@ -11,6 +11,32 @@ pub fn host_info() -> serde_json::Value {
     })
 }
 
+/// Show/hide the small always-on-top caption window (the only window visible during a meeting).
+#[tauri::command]
+pub fn toggle_caption_window(app: AppHandle) -> Result<bool, String> {
+    let window = app
+        .get_webview_window("overlay")
+        .ok_or_else(|| "caption window is not configured".to_string())?;
+    let visible = !window.is_visible().unwrap_or(false);
+    if visible {
+        window.show().map_err(|e| e.to_string())?;
+    } else {
+        window.hide().map_err(|e| e.to_string())?;
+    }
+    Ok(visible)
+}
+
+/// Open the compact settings window on demand; hidden by default so it never covers a meeting.
+#[tauri::command]
+pub fn open_settings_window(app: AppHandle) -> Result<(), String> {
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| "settings window is not configured".to_string())?;
+    window.show().map_err(|e| e.to_string())?;
+    window.set_focus().ok();
+    Ok(())
+}
+
 #[tauri::command]
 pub fn show_overlay(app: AppHandle, visible: bool) -> Result<(), String> {
     let window = app

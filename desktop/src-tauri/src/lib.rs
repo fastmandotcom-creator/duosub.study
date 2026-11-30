@@ -5,7 +5,7 @@ mod platform;
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{Emitter, Manager};
+use tauri::Emitter;
 use tauri_plugin_global_shortcut::ShortcutState;
 
 pub fn run() {
@@ -43,9 +43,9 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle().clone();
 
-            let show_item = MenuItem::with_id(app, "show", "Mở DuoSub", true, None::<&str>)?;
+            let show_item = MenuItem::with_id(app, "show", "Cài đặt", true, None::<&str>)?;
             let start_item = MenuItem::with_id(app, "start_stop", "Bật / tắt phụ đề", true, None::<&str>)?;
-            let overlay_item = MenuItem::with_id(app, "overlay", "Bật / tắt overlay", true, None::<&str>)?;
+            let overlay_item = MenuItem::with_id(app, "overlay", "Bật / tắt cửa sổ phụ đề", true, None::<&str>)?;
             let copy_item = MenuItem::with_id(app, "copy", "Copy transcript", true, None::<&str>)?;
             let separator = PredefinedMenuItem::separator(app)?;
             let quit_item = MenuItem::with_id(app, "quit", "Thoát", true, None::<&str>)?;
@@ -59,16 +59,13 @@ pub fn run() {
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show" => {
-                        if let Some(window) = app.get_webview_window("main") {
-                            let _ = window.show();
-                            let _ = window.set_focus();
-                        }
+                        let _ = commands::open_settings_window(app.clone());
                     }
                     "start_stop" => {
                         let _ = app.emit("duosub:start-stop", ());
                     }
                     "overlay" => {
-                        let _ = app.emit("duosub:toggle-overlay", ());
+                        let _ = commands::toggle_caption_window(app.clone());
                     }
                     "copy" => {
                         let _ = app.emit("duosub:copy-transcript", ());
@@ -87,10 +84,7 @@ pub fn run() {
                     } = event
                     {
                         let app = tray.app_handle();
-                        if let Some(window) = app.get_webview_window("main") {
-                            let _ = window.show();
-                            let _ = window.set_focus();
-                        }
+                        let _ = commands::toggle_caption_window(app.clone());
                     }
                 });
             if let Some(icon) = app.default_window_icon().cloned() {
@@ -104,6 +98,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::host_info,
             commands::show_overlay,
+            commands::toggle_caption_window,
+            commands::open_settings_window,
             commands::set_autostart,
             commands::set_hotkeys,
             commands::check_updates,

@@ -14,22 +14,22 @@
     "windows": [
       {
         "label": "main",
-        "title": "DuoSub Desktop",
-        "width": 1120,
-        "height": 780,
-        "minWidth": 900,
-        "minHeight": 620,
+        "title": "DuoSub Desktop — Cài đặt",
+        "width": 420,
+        "height": 560,
+        "minWidth": 380,
+        "minHeight": 420,
         "center": true,
-        "visible": true
+        "visible": false
       },
       {
         "label": "overlay",
         "url": "overlay.html",
-        "title": "DuoSub Overlay",
-        "width": 780,
-        "height": 130,
-        "x": 300,
-        "y": 90,
+        "title": "DuoSub Captions",
+        "width": 460,
+        "height": 96,
+        "x": 450,
+        "y": 640,
         "transparent": true,
         "decorations": false,
         "alwaysOnTop": true,

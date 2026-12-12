@@ -61,6 +61,29 @@ fn port_from_args(default: u16) -> u16 {
     default
 }
 
+/// When the desktop app spawns this bridge it passes its pid. If that parent disappears
+/// (quit, crash, `kill -9`) the bridge must not linger as a hidden background process.
+#[cfg(unix)]
+fn watch_parent() {
+    let Ok(raw) = std::env::var("DUOSUB_PARENT_PID") else {
+        return;
+    };
+    let Ok(parent) = raw.trim().parse::<u32>() else {
+        return;
+    };
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        // After the parent dies we are reparented (to init/launchd), so the pid changes.
+        if unsafe { libc::getppid() } as u32 != parent {
+            eprintln!("duosub-bridge: parent {parent} exited; stopping");
+            std::process::exit(0);
+        }
+    });
+}
+
+#[cfg(not(unix))]
+fn watch_parent() {}
+
 async fn run() -> Result<(), String> {
     let mut cfg = BridgeConfig::from_env();
     cfg.port = port_from_args(cfg.port);
@@ -91,6 +114,7 @@ async fn run() -> Result<(), String> {
 }
 
 fn main() {
+    watch_parent();
     if let Err(e) = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()

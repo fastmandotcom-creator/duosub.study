@@ -80,6 +80,8 @@ pub fn bridge_candidates(app: &tauri::AppHandle) -> Vec<PathBuf> {
 #[cfg(target_os = "macos")]
 fn system_candidates() -> Vec<PathBuf> {
     vec![
+        // The binary inside the app bundle installed by install.sh / the DMG.
+        PathBuf::from("/Applications/DuoSub Bridge.app/Contents/MacOS/duosub-bridge"),
         PathBuf::from("/opt/homebrew/bin/duosub-bridge"),
         PathBuf::from("/usr/local/bin/duosub-bridge"),
     ]
@@ -138,9 +140,14 @@ mod tests {
         );
     }
 
-
-
-
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn installed_bridge_app_is_a_candidate_on_macos() {
+        let paths = bridge_candidates_for(None, None);
+        assert!(paths.contains(&PathBuf::from(
+            "/Applications/DuoSub Bridge.app/Contents/MacOS/duosub-bridge"
+        )));
+    }
 
     #[test]
     fn app_data_binary_has_the_right_extension_for_the_host() {

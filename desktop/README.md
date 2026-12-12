@@ -43,6 +43,10 @@ of truth.
    heartbeat expires (30s TTL, checked every 15s). E2E verified: no heartbeat → session `None`.
 5. **Translation is opt-in.** Default provider `none`; a persisted cloud provider without an API
    key is downgraded to `none`. Disabled translation never shows a "Lỗi" row.
+6. **The app owns the bridge it starts.** It attaches to an already-running bridge instead of
+   spawning a second one, and kills only the child it spawned (graceful quit and SIGTERM). The
+   child also watches the parent pid, so a crash or `kill -9` cannot leave a hidden bridge behind.
+   A LaunchAgent bridge is attached to, never killed.
 
 ## Quality gates
 

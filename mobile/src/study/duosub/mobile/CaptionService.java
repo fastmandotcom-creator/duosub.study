@@ -42,6 +42,9 @@ public class CaptionService extends AccessibilityService {
     static final String KEY_PACKAGES = "packages";
     static final String KEY_BOTTOM_ONLY = "bottom_only";
     static final String KEY_TARGET_LANG = "target_lang";
+    static final String KEY_OVERLAY_X = "overlay_x";
+    static final String KEY_OVERLAY_Y = "overlay_y";
+    static final String KEY_OVERLAY_WIDTH = "overlay_width";
     static final String DEFAULT_TARGET_LANG = "vi";
     static final String DEFAULT_BRIDGE = "http://127.0.0.1:4499";
 
@@ -68,6 +71,8 @@ public class CaptionService extends AccessibilityService {
             };
     private long lastSent;
     private WindowManager windowManager;
+    private WindowManager.LayoutParams overlayParams;
+    private SharedPreferences prefs;
     private LinearLayout overlay;
     private TextView overlaySource;
     private TextView overlayTranslation;
@@ -95,12 +100,33 @@ public class CaptionService extends AccessibilityService {
             return;
         }
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
+        prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        int screenWidth = getResources().getDisplayMetrics().widthPixels;
+        float density = getResources().getDisplayMetrics().density;
+
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setBackgroundColor(0xCC080A0F);
-        int pad = (int) (12 * getResources().getDisplayMetrics().density);
+        int pad = (int) (12 * density);
         box.setPadding(pad, pad / 2, pad, pad / 2);
         box.setVisibility(View.GONE);
+
+        // Top bar: drag anywhere on it, or grab the corner handle to resize the width.
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        TextView drag = new TextView(this);
+        drag.setText("⠿ kéo để di chuyển");
+        drag.setTextSize(10);
+        drag.setTextColor(0x99FFFFFF);
+        LinearLayout.LayoutParams dragParams =
+                new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        bar.addView(drag, dragParams);
+        TextView resize = new TextView(this);
+        resize.setText("◢");
+        resize.setTextSize(12);
+        resize.setTextColor(0x99FFFFFF);
+        bar.addView(resize);
+        box.addView(bar);
 
         overlaySource = new TextView(this);
         overlaySource.setTextColor(0xFFFFFFFF);
@@ -111,17 +137,77 @@ public class CaptionService extends AccessibilityService {
         box.addView(overlaySource);
         box.addView(overlayTranslation);
 
-        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
-                WindowManager.LayoutParams.MATCH_PARENT,
+        int defaultWidth = Math.min(screenWidth, (int) (420 * density));
+        overlayParams = new WindowManager.LayoutParams(
+                prefs.getInt(KEY_OVERLAY_WIDTH, defaultWidth),
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                        | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
-        params.gravity = Gravity.BOTTOM;
-        windowManager.addView(box, params);
+        overlayParams.gravity = Gravity.BOTTOM | Gravity.START;
+        overlayParams.x = prefs.getInt(KEY_OVERLAY_X, Math.max(0, (screenWidth - overlayParams.width) / 2));
+        overlayParams.y = prefs.getInt(KEY_OVERLAY_Y, (int) (64 * density));
+
+        drag.setOnTouchListener(new DragListener(false));
+        resize.setOnTouchListener(new DragListener(true));
+        windowManager.addView(box, overlayParams);
         overlay = box;
+    }
+
+    /** Drags the overlay (or resizes its width) and persists the result on release. */
+    private final class DragListener implements View.OnTouchListener {
+        private final boolean resizeWidth;
+        private float downX;
+        private float downY;
+        private int startX;
+        private int startY;
+        private int startWidth;
+
+        DragListener(boolean resizeWidth) {
+            this.resizeWidth = resizeWidth;
+        }
+
+        @Override
+        public boolean onTouch(View view, android.view.MotionEvent event) {
+            switch (event.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    downX = event.getRawX();
+                    downY = event.getRawY();
+                    startX = overlayParams.x;
+                    startY = overlayParams.y;
+                    startWidth = overlayParams.width;
+                    return true;
+                case android.view.MotionEvent.ACTION_MOVE: {
+                    int dx = (int) (event.getRawX() - downX);
+                    int dy = (int) (event.getRawY() - downY);
+                    if (resizeWidth) {
+                        int min = (int) (220 * getResources().getDisplayMetrics().density);
+                        int max = getResources().getDisplayMetrics().widthPixels;
+                        overlayParams.width = Math.min(Math.max(startWidth + dx, min), max);
+                    } else {
+                        overlayParams.x = startX + dx;
+                        // Gravity is BOTTOM, so moving up (negative dy) means a larger offset.
+                        overlayParams.y = startY - dy;
+                    }
+                    windowManager.updateViewLayout(overlay, overlayParams);
+                    return true;
+                }
+                case android.view.MotionEvent.ACTION_UP:
+                case android.view.MotionEvent.ACTION_CANCEL:
+                    prefs.edit()
+                            .putInt(KEY_OVERLAY_X, overlayParams.x)
+                            .putInt(KEY_OVERLAY_Y, overlayParams.y)
+                            .putInt(KEY_OVERLAY_WIDTH, overlayParams.width)
+                            .apply();
+                    Log.i(TAG, "overlay geometry x=" + overlayParams.x + " y=" + overlayParams.y
+                            + " w=" + overlayParams.width);
+                    return true;
+                default:
+                    return false;
+            }
+        }
     }
 
     /** Renders the source immediately and its translation when it arrives. */

@@ -24,7 +24,12 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      # The default package list includes the obsolete "tools" package, which the
+      # current sdkmanager rejects; install only platform-tools and let the next step
+      # pick the platform/build-tools this project pins.
       - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
 
       - name: Install SDK packages and zip
         run: |

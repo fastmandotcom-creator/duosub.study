@@ -6,7 +6,7 @@ import { PairingQr } from './PairingQr';
 
 /**
  * Phone pairing content shared by the Live view popover and Settings: an opt-in LAN
- * toggle plus the QR the phone's camera turns into a `duosub://pair` deep link.
+ * toggle plus the QR that opens the bridge's `/pair` page (a plain camera can scan http).
  * Also hosts the USB audio route for apps that refuse MediaProjection capture.
  */
 export function PairPhonePanel() {
@@ -77,8 +77,10 @@ export function PairPhonePanel() {
       return '4499';
     }
   })();
-  const pairUrl =
-    lanIp !== null ? `duosub://pair?url=${encodeURIComponent(`http://${lanIp}:${port}`)}` : '';
+  const bridgeUrl = lanIp !== null ? `http://${lanIp}:${port}` : '';
+  // A plain camera can only open http(s): the QR points at the bridge's pairing page, which
+  // then offers the `duosub://pair` button.
+  const pairUrl = bridgeUrl !== '' ? `${bridgeUrl}/pair` : '';
 
   return (
     <div className="pair-phone-panel">
@@ -95,8 +97,11 @@ export function PairPhonePanel() {
       {settings.pairingLan && pairUrl !== '' && (
         <div className="pairing-box">
           <PairingQr text={pairUrl} size={168} />
-          <code>{pairUrl}</code>
-          <small className="muted">Quét QR bằng camera điện thoại → app DuoSub tự điền địa chỉ.</small>
+          <code>{bridgeUrl}</code>
+          <small className="muted">
+            Quét QR bằng camera điện thoại → trang ghép nối → mở app DuoSub (hoặc dán địa chỉ vào
+            ô Bridge URL trong app).
+          </small>
         </div>
       )}
       {settings.pairingLan && pairUrl === '' && (

@@ -71,10 +71,11 @@ A small Android app owned by this project:
 3. Transport:
    - **USB:** `adb reverse tcp:4499 tcp:4499` → the app posts to `127.0.0.1:4499`.
    - **Wi-Fi:** QR pairing (implemented in desktop 1.3.0 / mobile 0.3.0): the desktop shows a
-     `duosub://pair?url=http://<lan-ip>:4499` QR (Settings → Pair phone) and the phone fills its
-     bridge URL from it. The phone can reach the Mac only after the user opts into LAN binding,
-     which restarts the bridge on `0.0.0.0`. Token auth stays available through the bridge's
-     `DUOSUB_TOKEN`, but the QR does not provision a token yet.
+     QR that opens the bridge's `/pair` page (Settings → Pair phone); the page shows
+     `http://<lan-ip>:4499` and a `duosub://pair?url=...` button the phone app handles. The phone
+     can reach the Mac only after the user opts into LAN binding, which restarts the bridge on
+     `0.0.0.0`. Token auth stays available through the bridge's `DUOSUB_TOKEN`, but the QR does
+     not provision a token yet.
 4. The bridge tags events with `origin: "phone"` and runs the same VAD/ASR pipeline.
 
 Why our own app instead of gluing OSS tools: no existing OSS reliably extracts caption text or

@@ -735,6 +735,7 @@ static INGEST_SEGMENT_ID: AtomicU64 = AtomicU64::new(1_000_000);
 /// The mobile producer page, served by the bridge itself so it shares the origin (no CORS) and
 /// `fetch('/ingest')` works over `adb reverse` without any LAN exposure.
 const PHONE_PAGE: &str = include_str!("../assets/phone.html");
+const PAIR_PAGE: &str = include_str!("../assets/pair.html");
 
 /// `POST /ingest` request body. Every field except `text` is optional so any producer can push
 /// a caption with one line of code; unknown fields are ignored (forward compatible).
@@ -883,6 +884,16 @@ async fn phone_page() -> Response {
         .into_response()
 }
 
+/// `GET /pair` - the page the desktop QR opens: shows this bridge's LAN URL and a
+/// `duosub://pair` button, so a plain camera can scan the code.
+async fn pair_page() -> Response {
+    (
+        [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+        PAIR_PAGE,
+    )
+        .into_response()
+}
+
 pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health))
@@ -897,6 +908,7 @@ pub fn router(state: AppState) -> Router {
         .route("/ingest", post(ingest))
         .route("/ingest/audio", post(ingest_audio))
         .route("/phone", get(phone_page))
+        .route("/pair", get(pair_page))
         .route(
             "/permissions/open-settings",
             post(permissions_open_settings),

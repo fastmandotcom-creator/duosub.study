@@ -97,6 +97,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::host_info,
+            commands::lan_ip,
             commands::show_overlay,
             commands::toggle_caption_window,
             commands::open_settings_window,
@@ -105,6 +106,7 @@ pub fn run() {
             commands::check_updates,
             bridge::start_bridge,
             commands::app_version,
+            bridge::restart_bridge,
             commands::bridge_request,
             commands::http_text,
         ])

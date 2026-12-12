@@ -1,9 +1,28 @@
 import { useEffect, useState, type MouseEvent } from 'react';
 import { SourceChip } from '../components/SourceChip';
-import { listenSafe } from '../platform/tauri';
+import { emitSafe, listenSafe } from '../platform/tauri';
 import { clampGeometry, type CaptionGeometry } from './geometry';
 
 const GEOMETRY_KEY = 'duosub:caption-geometry';
+const SETTINGS_KEY = 'duosub.desktop.v1';
+const TARGET_LANGUAGES: Array<[code: string, label: string]> = [
+  ['vi', 'VI'],
+  ['en', 'EN'],
+  ['ja', 'JA'],
+  ['zh', 'ZH'],
+  ['ko', 'KO'],
+];
+
+/** The main window owns settings; the caption window reads the persisted value once. */
+function savedTargetLanguage(): string {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    const saved = raw === null ? null : (JSON.parse(raw) as { state?: { settings?: { targetLanguage?: string } } });
+    return saved?.state?.settings?.targetLanguage ?? 'vi';
+  } catch {
+    return 'vi';
+  }
+}
 
 interface OverlayCaption {
   rows: Array<{
@@ -25,6 +44,7 @@ const EMPTY: OverlayCaption = { rows: [], visible: false, showSource: true, font
 export function OverlayApp() {
   const [caption, setCaption] = useState<OverlayCaption>(EMPTY);
   const [faded, setFaded] = useState(false);
+  const [target, setTarget] = useState(savedTargetLanguage);
 
   useEffect(() => {
     let unlistenA: () => void = () => undefined;
@@ -42,6 +62,10 @@ export function OverlayApp() {
     void listenSafe<{ visible: boolean }>('duosub:overlay-visibility', (payload) =>
       setCaption((current) => ({ ...current, visible: payload.visible })),
     ).then((fn) => { unlistenB = fn; });
+    // Keep the picker honest when the language is changed from the settings window.
+    void listenSafe<string>('duosub:target-language-changed', (language) => {
+      if (typeof language === 'string' && language !== '') setTarget(language);
+    });
     return () => {
       unlistenA();
       unlistenB();
@@ -109,6 +133,12 @@ export function OverlayApp() {
     }
   };
 
+  /** Ask the main window to change the translation language, right from the captions. */
+  const changeTarget = (language: string) => {
+    setTarget(language);
+    void emitSafe('duosub:target-language', language);
+  };
+
   const latest = caption.rows.at(-1);
   // Never gate on caption.visible: the OS window itself is the visibility authority (the tray
   // toggles it natively), so gating here left the window empty and black when it was opened
@@ -122,6 +152,17 @@ export function OverlayApp() {
       style={{ fontSize: caption.fontSize }}
     >
       <button className="overlay-hide" onMouseDown={(e) => e.stopPropagation()} onClick={hide} title="Ẩn phụ đề (hiện lại: ⌥⇧O hoặc click tray)">×</button>
+      <select
+        className="overlay-lang"
+        value={target}
+        title="Ngôn ngữ dịch"
+        onMouseDown={(e) => e.stopPropagation()}
+        onChange={(e) => changeTarget(e.target.value)}
+      >
+        {TARGET_LANGUAGES.map(([code, label]) => (
+          <option key={code} value={code}>{label}</option>
+        ))}
+      </select>
       {hasCaption && <SourceChip origin={latest.origin ?? latest.source} className="overlay-origin" />}
       <div className="overlay-grip" title="Kéo để di chuyển">⠿</div>
       {hasCaption ? (

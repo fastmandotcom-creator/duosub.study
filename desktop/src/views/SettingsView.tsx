@@ -1,6 +1,8 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { PairingQr } from '../components/PairingQr';
 import { useAppStore } from '../store/useAppStore';
 import { translate } from '../i18n';
+import { invokeSafe } from '../platform/tauri';
 import type { TranslationProvider } from '../translation/types';
 import { OS_LABEL } from '../platform/os';
 
@@ -34,6 +36,51 @@ function Toggle({ checked, onChange, label, hint }: { checked: boolean; onChange
         {hint !== undefined && <small>{hint}</small>}
       </span>
     </label>
+  );
+}
+
+/** QR the phone's camera can scan: it deep-links into DuoSub with the bridge address. */
+function PairPhone() {
+  const settings = useAppStore((s) => s.settings);
+  const setPairingLan = useAppStore((s) => s.setPairingLan);
+  const [lanIp, setLanIp] = useState<string | null>(null);
+
+  useEffect(() => {
+    void invokeSafe<string | null>('lan_ip').then((ip) => setLanIp(ip));
+  }, []);
+
+  const port = (() => {
+    try {
+      return new URL(settings.bridgeUrl).port || '4499';
+    } catch {
+      return '4499';
+    }
+  })();
+  const pairUrl =
+    lanIp !== null ? `duosub://pair?url=${encodeURIComponent(`http://${lanIp}:${port}`)}` : '';
+
+  return (
+    <Section
+      title="Pair phone"
+      subtitle="Quét mã QR bằng camera điện thoại để tự điền địa chỉ bridge trong app DuoSub."
+    >
+      <Toggle
+        checked={settings.pairingLan}
+        onChange={(value) => void setPairingLan(value)}
+        label="Cho phép điện thoại kết nối qua Wi-Fi"
+        hint="Bridge mở cổng trên mạng LAN (0.0.0.0). Chỉ bật trên mạng tin cậy."
+      />
+      {settings.pairingLan && pairUrl !== '' && (
+        <div className="pairing-box">
+          <PairingQr text={pairUrl} />
+          <code>{pairUrl}</code>
+        </div>
+      )}
+      {settings.pairingLan && pairUrl === '' && (
+        <div className="alert info">Không tìm thấy địa chỉ LAN của máy này.</div>
+      )}
+      {!settings.pairingLan && <p className="muted">Bật để hiện mã QR ghép nối.</p>}
+    </Section>
   );
 }
 
@@ -109,6 +156,8 @@ export function SettingsView() {
           <input value={settings.bridgeUrl} onChange={(e) => setSettings({ bridgeUrl: e.target.value })} />
         </label>
       </Section>
+
+      <PairPhone />
 
       <Section title={t('translator')} subtitle="Chỉ văn bản đã nhận dạng được gửi đi; audio không rời máy.">
         <div className="field-grid">

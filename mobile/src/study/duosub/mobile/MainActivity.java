@@ -20,6 +20,7 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.Spinner;
 import android.widget.TextView;
+import android.widget.Toast;
 
 /** Minimal settings screen: bridge URL, optional package filter, link to Accessibility settings. */
 public class MainActivity extends Activity {
@@ -34,6 +35,34 @@ public class MainActivity extends Activity {
 
     private static final int MIC_PERMISSION = 7;
     private static final int PROJECTION_REQUEST = 9;
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handlePairing(intent);
+    }
+
+    /** `duosub://pair?url=http://<lan>:4499` arrives when the desktop QR is scanned. */
+    private void handlePairing(Intent intent) {
+        if (intent == null || intent.getData() == null) {
+            return;
+        }
+        android.net.Uri data = intent.getData();
+        if (!"duosub".equals(data.getScheme()) || !"pair".equals(data.getHost())) {
+            return;
+        }
+        String url = data.getQueryParameter("url");
+        if (url == null || !url.startsWith("http")) {
+            return;
+        }
+        bridgeUrl.setText(url);
+        getSharedPreferences(CaptionService.PREFS, MODE_PRIVATE)
+                .edit()
+                .putString(CaptionService.KEY_BRIDGE, url)
+                .apply();
+        Toast.makeText(this, "Đã ghép nối: " + url, Toast.LENGTH_LONG).show();
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -139,6 +168,7 @@ public class MainActivity extends Activity {
         root.addView(status);
 
         setContentView(root);
+        handlePairing(getIntent());
     }
 
     /** Mic PCM goes to the bridge's ASR; the Mac transcribes, the phone only captures. */

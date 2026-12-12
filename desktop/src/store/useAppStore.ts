@@ -40,6 +40,8 @@ export interface Settings {
   includeMicrophone: boolean;
   /** Fall back to microphone-only when system audio is temporarily unavailable. Opt-in. */
   fallbackToMicrophone: boolean;
+  /** Bind the bridge to 0.0.0.0 so a phone on the same Wi-Fi can pair over the LAN. */
+  pairingLan: boolean;
 }
 
 export interface SessionRecord {
@@ -80,6 +82,7 @@ export interface AppState {
   init: () => void;
   setView: (view: AppView) => void;
   setSettings: (patch: Partial<Settings>) => void;
+  setPairingLan: (enabled: boolean) => Promise<void>;
   finishOnboarding: () => void;
   refreshHealth: () => Promise<void>;
   start: () => Promise<void>;
@@ -120,6 +123,7 @@ export const DEFAULT_SETTINGS: Settings = {
   keepHistory: false,
   includeMicrophone: false,
   fallbackToMicrophone: false,
+  pairingLan: false,
 };
 
 const APP_VERSION = '1.2.1';
@@ -271,6 +275,10 @@ export const useAppStore = create<AppState>()(
               else void get().start();
             });
             void listenSafe<string>('duosub:copy-transcript', () => void get().copyTranscript());
+            // The caption window's language picker asks the owner of the settings to change.
+            void listenSafe<string>('duosub:target-language', (language) => {
+              if (typeof language === 'string' && language !== '') get().setSettings({ targetLanguage: language });
+            });
           });
         },
 
@@ -303,6 +311,9 @@ export const useAppStore = create<AppState>()(
           ) {
             reconfigurePipeline();
           }
+          if (patch.targetLanguage !== undefined && patch.targetLanguage !== before.targetLanguage) {
+            void emitSafe('duosub:target-language-changed', patch.targetLanguage);
+          }
           if (patch.autostart !== undefined) {
             void invokeSafe('set_autostart', { enabled: patch.autostart });
           }
@@ -312,6 +323,23 @@ export const useAppStore = create<AppState>()(
           if (patch.overlayEnabled !== undefined && patch.overlayEnabled === false) {
             void get().setOverlayVisible(false);
           }
+        },
+
+        setPairingLan: async (enabled) => {
+          get().setSettings({ pairingLan: enabled });
+          const restarted = await invokeSafe<string>('restart_bridge', {
+            host: enabled ? '0.0.0.0' : null,
+          });
+          if (restarted === null) {
+            set({
+              lastError:
+                'Không đổi được chế độ Wi-Fi: bridge đang chạy độc lập. Thoát nó rồi thử lại.',
+            });
+            return;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 700));
+          restartStream();
+          await get().refreshHealth();
         },
 
         finishOnboarding: () => {
@@ -335,7 +363,9 @@ export const useAppStore = create<AppState>()(
             // First offline tick: ask the native shell to spawn the bundled/local bridge once.
             if (!bridgeSpawnAttempted) {
               bridgeSpawnAttempted = true;
-              const started = await invokeSafe<string>('start_bridge');
+              const started = await invokeSafe<string>('start_bridge', {
+                host: get().settings.pairingLan ? '0.0.0.0' : null,
+              });
               if (started !== null) {
                 await new Promise((resolve) => setTimeout(resolve, 700));
                 try {

@@ -3,6 +3,15 @@ use tauri_plugin_autostart::ManagerExt;
 
 use crate::{hotkeys, platform};
 
+/// The machine's LAN address, so a phone on the same Wi-Fi can reach the bridge. Uses a
+/// connected UDP socket: no packet is sent, the OS just picks the outbound interface.
+#[tauri::command]
+pub fn lan_ip() -> Option<String> {
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("192.0.2.1:80").ok()?; // TEST-NET-1, never actually contacted over UDP
+    Some(socket.local_addr().ok()?.ip().to_string())
+}
+
 #[tauri::command]
 pub fn host_info() -> serde_json::Value {
     serde_json::json!({

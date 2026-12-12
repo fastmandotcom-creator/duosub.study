@@ -40,6 +40,32 @@ fn find_binary(name: &str) -> Option<PathBuf> {
     None
 }
 
+/// The model of the first phone adb reports as connected (`adb devices -l`), for the
+/// pairing panel. `None` covers "no adb", "no device", unauthorized and offline alike.
+#[tauri::command]
+pub fn phone_usb_device() -> Option<String> {
+    let adb = find_binary("adb")?;
+    let output = Command::new(adb).args(["devices", "-l"]).output().ok()?;
+    parse_adb_devices(&String::from_utf8_lossy(&output.stdout))
+}
+
+/// Only `\tdevice` lines count: `unauthorized`/`offline` phones cannot stream audio.
+fn parse_adb_devices(output: &str) -> Option<String> {
+    for line in output.lines() {
+        if !line.contains("\tdevice") {
+            continue;
+        }
+        if let Some(model) = line
+            .split_whitespace()
+            .find_map(|part| part.strip_prefix("model:"))
+        {
+            return Some(model.replace('_', " "));
+        }
+        return Some("điện thoại".to_string());
+    }
+    None
+}
+
 fn running(child: &mut Option<Child>) -> bool {
     match child {
         Some(process) => matches!(process.try_wait(), Ok(None)),
@@ -121,5 +147,24 @@ pub fn stop_on_exit(app: &tauri::AppHandle) {
                 let _ = child.wait();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_adb_devices;
+
+    #[test]
+    fn finds_a_connected_device_by_model() {
+        let output = "List of devices attached\n\
+                      3Z01Z3369Y361201201\tdevice product:duosub model:Nokia_C32 device:x transport_id:1\n\n";
+        assert_eq!(parse_adb_devices(output).as_deref(), Some("Nokia C32"));
+    }
+
+    #[test]
+    fn ignores_unauthorized_offline_and_empty_lists() {
+        let output = "List of devices attached\nabc\tunauthorized\nxyz\toffline\n\n";
+        assert_eq!(parse_adb_devices(output), None);
+        assert_eq!(parse_adb_devices("List of devices attached\n\n"), None);
     }
 }

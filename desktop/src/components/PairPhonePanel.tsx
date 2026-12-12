@@ -16,6 +16,16 @@ export function PairPhonePanel() {
   const [phoneAudio, setPhoneAudio] = useState(false);
   const [phoneAudioBusy, setPhoneAudioBusy] = useState(false);
   const [phoneAudioError, setPhoneAudioError] = useState('');
+  const [usbDevice, setUsbDevice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    const check = () =>
+      void invokeSafe<string | null>('phone_usb_device').then((device) => setUsbDevice(device ?? null));
+    check();
+    const timer = setInterval(check, 3000);
+    return () => clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     void invokeSafe<string | null>('lan_ip').then((ip) => setLanIp(ip));
@@ -101,6 +111,11 @@ export function PairPhonePanel() {
 
       {isTauri() && (
         <div className="pair-usb-audio">
+          <small className="muted">
+            {usbDevice !== null
+              ? `● Điện thoại: ${usbDevice} đã kết nối USB`
+              : '○ Chưa thấy điện thoại qua USB (cắm cáp + bật USB debugging)'}
+          </small>
           <button type="button" onClick={() => void togglePhoneAudio()} disabled={phoneAudioBusy}>
             {phoneAudio
               ? 'Dừng âm thanh điện thoại qua USB'

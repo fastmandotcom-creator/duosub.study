@@ -114,6 +114,7 @@ pub fn run() {
             phone_audio::start_phone_audio,
             phone_audio::stop_phone_audio,
             phone_audio::phone_audio_running,
+            phone_audio::phone_usb_device,
         ])
         .build(tauri::generate_context!())
         .expect("error while building DuoSub Desktop");

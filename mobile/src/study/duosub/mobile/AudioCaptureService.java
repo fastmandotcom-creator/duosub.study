@@ -1,0 +1,223 @@
+package study.duosub.mobile;
+
+import android.app.Activity;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.ServiceInfo;
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
+import android.media.AudioPlaybackCaptureConfiguration;
+import android.media.AudioRecord;
+import android.media.projection.MediaProjection;
+import android.media.projection.MediaProjectionManager;
+import android.os.Build;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.util.Log;
+
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * Captures audio played by other apps through MediaProjection and streams it to the bridge.
+ * Android only exposes apps that allow playback capture, and it excludes calls
+ * (VOICE_COMMUNICATION) - that limitation is the platform's, not ours.
+ */
+public class AudioCaptureService extends Service {
+    static final String ACTION_START = "study.duosub.mobile.START_AUDIO";
+    static final String ACTION_STOP = "study.duosub.mobile.STOP_AUDIO";
+    static final String EXTRA_RESULT_CODE = "result_code";
+    static final String EXTRA_DATA = "data";
+    static final AtomicBoolean RUNNING = new AtomicBoolean(false);
+
+    private static final String TAG = "DuoSubMobile";
+    private static final String CHANNEL = "duosub-capture";
+    private static final int NOTIFICATION_ID = 7;
+    private static final int SAMPLE_RATE = 16_000;
+    private static final int CHUNK_SAMPLES = 1_600;
+
+    private MediaProjection projection;
+    private AudioRecord record;
+    private Thread thread;
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent == null) {
+            return START_NOT_STICKY;
+        }
+        if (ACTION_STOP.equals(intent.getAction())) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        startForegroundCompat();
+        if (Build.VERSION.SDK_INT < 29 || RUNNING.get()) {
+            return START_NOT_STICKY;
+        }
+        int resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED);
+        Intent data = intent.getParcelableExtra(EXTRA_DATA);
+        if (resultCode != Activity.RESULT_OK || data == null) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        MediaProjectionManager manager = getSystemService(MediaProjectionManager.class);
+        projection = manager.getMediaProjection(resultCode, data);
+        if (projection == null) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        projection.registerCallback(new MediaProjection.Callback() {
+            @Override
+            public void onStop() {
+                stopSelf();
+            }
+        }, new Handler(Looper.getMainLooper()));
+        startCapture();
+        return START_NOT_STICKY;
+    }
+
+    private void startCapture() {
+        SharedPreferences prefs = getSharedPreferences(CaptionService.PREFS, MODE_PRIVATE);
+        String bridgeUrl = prefs.getString(CaptionService.KEY_BRIDGE, CaptionService.DEFAULT_BRIDGE);
+
+        AudioPlaybackCaptureConfiguration config =
+                new AudioPlaybackCaptureConfiguration.Builder(projection)
+                        .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                        .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                        .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+                        .build();
+        AudioFormat format = new AudioFormat.Builder()
+                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .setSampleRate(SAMPLE_RATE)
+                .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                .build();
+        int minBuffer = AudioRecord.getMinBufferSize(
+                SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
+        try {
+            record = new AudioRecord.Builder()
+                    .setAudioFormat(format)
+                    .setBufferSizeInBytes(Math.max(minBuffer, CHUNK_SAMPLES * 2 * 4))
+                    .setAudioPlaybackCaptureConfig(config)
+                    .build();
+        } catch (Exception error) {
+            Log.w(TAG, "AudioRecord build failed", error);
+            stopSelf();
+            return;
+        }
+        if (record.getState() != AudioRecord.STATE_INITIALIZED) {
+            Log.w(TAG, "playback capture AudioRecord not initialized");
+            stopSelf();
+            return;
+        }
+        int captureRate = record.getSampleRate();
+        int captureChannels = record.getChannelCount();
+        Log.i(TAG, "playback capture at " + captureRate + " Hz, " + captureChannels + " ch");
+
+        RUNNING.set(true);
+        thread = new Thread(() -> {
+            byte[] data = new byte[CHUNK_SAMPLES * 2 * Math.max(1, captureChannels)];
+            record.startRecording();
+            while (RUNNING.get()) {
+                int read = record.read(data, 0, data.length);
+                if (read <= 0) {
+                    continue;
+                }
+                byte[] pcm = (captureRate == SAMPLE_RATE && captureChannels == 1)
+                        ? java.util.Arrays.copyOf(data, read)
+                        : to16kMono(data, read, captureRate, captureChannels);
+                if (pcm.length > 0) {
+                    MicStreamer.postAudio(bridgeUrl, pcm, pcm.length);
+                }
+            }
+            record.stop();
+        }, "duosub-projection");
+        thread.start();
+    }
+
+    /**
+     * Mix to mono and linearly resample to 16 kHz. The playback-capture AudioRecord may deliver
+     * its native rate/channels regardless of the requested format; posting that as 16 kHz would
+     * pitch-shift speech and the ASR would hear noise.
+     */
+    static byte[] to16kMono(byte[] data, int length, int srcRate, int channels) {
+        int frames = length / 2 / Math.max(1, channels);
+        if (frames < 2 || srcRate <= 0) {
+            return new byte[0];
+        }
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        double step = (double) srcRate / SAMPLE_RATE;
+        for (double pos = 0; pos < frames - 1; pos += step) {
+            int index = (int) pos;
+            double frac = pos - index;
+            int a = monoAt(data, index, channels);
+            int b = monoAt(data, index + 1, channels);
+            int value = (int) Math.round(a + (b - a) * frac);
+            out.write(value & 0xFF);
+            out.write((value >> 8) & 0xFF);
+        }
+        return out.toByteArray();
+    }
+
+    private static int monoAt(byte[] data, int frame, int channels) {
+        int sum = 0;
+        for (int c = 0; c < channels; c++) {
+            int i = (frame * channels + c) * 2;
+            sum += (short) ((data[i] & 0xFF) | (data[i + 1] << 8));
+        }
+        return sum / channels;
+    }
+
+    private void startForegroundCompat() {
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        manager.createNotificationChannel(new NotificationChannel(
+                CHANNEL, "DuoSub audio capture", NotificationManager.IMPORTANCE_LOW));
+        PendingIntent stop = PendingIntent.getService(
+                this, 1,
+                new Intent(this, AudioCaptureService.class).setAction(ACTION_STOP),
+                PendingIntent.FLAG_IMMUTABLE);
+        Notification notification = new Notification.Builder(this, CHANNEL)
+                .setContentTitle("DuoSub đang lấy âm thanh")
+                .setContentText("Gửi âm thanh app sang Mac để tạo phụ đề.")
+                .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                .setOngoing(true)
+                .addAction(0, "Dừng", stop)
+                .build();
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(NOTIFICATION_ID, notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+        } else {
+            startForeground(NOTIFICATION_ID, notification);
+        }
+    }
+
+    @Override
+    public void onDestroy() {
+        RUNNING.set(false);
+        if (thread != null) {
+            try {
+                thread.join(1500);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+            thread = null;
+        }
+        if (record != null) {
+            record.release();
+            record = null;
+        }
+        if (projection != null) {
+            projection.stop();
+            projection = null;
+        }
+        super.onDestroy();
+    }
+}

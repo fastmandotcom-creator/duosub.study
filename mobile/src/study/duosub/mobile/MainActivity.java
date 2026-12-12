@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.media.projection.MediaProjectionManager;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.WindowManager;
@@ -22,9 +23,11 @@ public class MainActivity extends Activity {
     private CheckBox bottomOnly;
     private TextView status;
     private Button micButton;
+    private Button projectionButton;
     private MicStreamer micStreamer;
 
     private static final int MIC_PERMISSION = 7;
+    private static final int PROJECTION_REQUEST = 9;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -89,6 +92,10 @@ public class MainActivity extends Activity {
         micButton.setOnClickListener(v -> toggleMic());
         root.addView(micButton);
 
+        projectionButton = new Button(this);
+        projectionButton.setOnClickListener(v -> toggleProjection());
+        root.addView(projectionButton);
+
         status = new TextView(this);
         status.setText("Bật DuoSub Mobile trong Accessibility để bắt đầu đọc caption.");
         status.setPadding(0, (int) (16 * density), 0, 0);
@@ -121,6 +128,47 @@ public class MainActivity extends Activity {
         micButton.setText("Dừng stream micro");
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         status.setText("Đang stream micro sang Mac…");
+    }
+
+    /** MediaProjection captures what other apps play (Android 10+; apps may opt out). */
+    private void toggleProjection() {
+        if (AudioCaptureService.RUNNING.get()) {
+            startService(new Intent(this, AudioCaptureService.class)
+                    .setAction(AudioCaptureService.ACTION_STOP));
+            status.setText("Đã dừng stream app audio.");
+            return;
+        }
+        MediaProjectionManager manager = getSystemService(MediaProjectionManager.class);
+        startActivityForResult(manager.createScreenCaptureIntent(), PROJECTION_REQUEST);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == PROJECTION_REQUEST) {
+            if (resultCode == RESULT_OK && data != null) {
+                Intent service = new Intent(this, AudioCaptureService.class)
+                        .setAction(AudioCaptureService.ACTION_START)
+                        .putExtra(AudioCaptureService.EXTRA_RESULT_CODE, resultCode)
+                        .putExtra(AudioCaptureService.EXTRA_DATA, data);
+                startForegroundService(service);
+                status.setText("Đang stream app audio sang Mac…");
+            }
+            syncProjectionButton();
+            return;
+        }
+        super.onActivityResult(requestCode, resultCode, data);
+    }
+
+    private void syncProjectionButton() {
+        projectionButton.setText(AudioCaptureService.RUNNING.get()
+                ? "Dừng stream app audio (MediaProjection)"
+                : "Bắt đầu stream app audio (MediaProjection)");
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        syncProjectionButton();
     }
 
     @Override

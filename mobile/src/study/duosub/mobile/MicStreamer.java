@@ -73,7 +73,7 @@ public final class MicStreamer {
             while (running.get()) {
                 int read = record.read(data, 0, data.length);
                 if (read > 0) {
-                    post(data, read);
+                    postAudio(bridgeUrl, data, read);
                 }
             }
             record.stop();
@@ -87,7 +87,8 @@ public final class MicStreamer {
         }
     }
 
-    private void post(byte[] data, int length) {
+    /** Shared by the microphone and MediaProjection capture paths. */
+    static void postAudio(String bridgeUrl, byte[] data, int length) {
         HttpURLConnection connection = null;
         try {
             URL url = new URL(bridgeUrl.replaceAll("/+$", "") + "/ingest/audio");

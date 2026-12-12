@@ -30,6 +30,20 @@ export async function invokeSafe<T>(cmd: string, args?: Record<string, unknown>)
   }
 }
 
+/** Like invokeSafe, but keeps the Rust error message so the UI can explain what went wrong. */
+export async function invokeOrError<T>(
+  cmd: string,
+  args?: Record<string, unknown>,
+): Promise<{ value: T | null; error: string }> {
+  if (!isTauri()) return { value: null, error: 'Chỉ chạy được trong app desktop.' };
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return { value: await invoke<T>(cmd, args), error: '' };
+  } catch (error) {
+    return { value: null, error: String(error) };
+  }
+}
+
 export async function listenSafe<T>(
   event: string,
   handler: (payload: T) => void,

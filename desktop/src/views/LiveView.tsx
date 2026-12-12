@@ -126,7 +126,10 @@ export function LiveView() {
       ))}
 
       <div className="source-bar">
-        <span className="source-pill on" title="Âm thanh hệ thống (luôn bật)">
+        <span
+          className={`source-pill ${sessionActive ? 'on' : ''}`}
+          title={sessionActive ? 'Âm thanh hệ thống đang được nghe' : 'Bật phụ đề để bắt đầu nghe âm thanh hệ thống'}
+        >
           <i className="source-dot" /> Hệ thống
         </span>
         <button
@@ -139,7 +142,11 @@ export function LiveView() {
         <button
           className={`source-pill ${lastPhoneAt > 0 ? 'on' : ''} ${pairOpen ? 'open' : ''}`}
           onClick={() => setPairOpen((open) => !open)}
-          title="Ghép nối điện thoại: quét QR qua Wi-Fi hoặc dùng cáp USB"
+          title={
+            lastPhoneAt > 0
+              ? 'Điện thoại đã gửi phụ đề trong phiên này'
+              : 'Ghép nối điện thoại: quét QR qua Wi-Fi hoặc dùng cáp USB'
+          }
           aria-expanded={pairOpen}
         >
           <i className="source-dot" /> Điện thoại

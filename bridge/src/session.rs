@@ -629,12 +629,16 @@ pub fn start_session(
         let next_segment_id = Arc::new(AtomicU64::new(0));
         let mut sessions = PipelineSessions::default();
         for ((source, kind), engine) in streams.into_iter().zip(engines) {
+            // The phone rides the System kind, so tag its segments here while the source is
+            // still known. (Batch/Whisper sessions share one sink and cannot tag per stream.)
+            let origin = (source.info().name == "phone").then(|| "phone".to_owned());
             let sink = streaming_event_sink(
                 bus.clone(),
                 session_id.clone(),
                 language.clone(),
                 Arc::clone(&counter),
                 Arc::clone(&next_segment_id),
+                origin,
             );
             sessions.push(Session::spawn_streaming(engine, source, sink, None, kind));
         }
@@ -830,6 +834,7 @@ fn streaming_event_sink(
     language: String,
     segment_count: Arc<AtomicU64>,
     next_segment_id: Arc<AtomicU64>,
+    origin: Option<String>,
 ) -> wisp_pipeline::EventSink {
     let mut active_segment: Option<(u64, u64)> = None;
     Box::new(move |event| {
@@ -847,10 +852,12 @@ fn streaming_event_sink(
                 active_segment = None;
             }
             segment_count.fetch_add(1, Ordering::Relaxed);
+            let mut payload = segment_payload(&session_id, &segment, &language);
+            payload.origin = origin.clone();
             bus.publish(&BridgeEvent {
                 seq: 0,
                 ts: now_ms(),
-                body: EventBody::Segment(segment_payload(&session_id, &segment, &language)),
+                body: EventBody::Segment(payload),
             });
         }
     })

@@ -58,13 +58,24 @@ pub fn start_phone_audio(state: State<'_, PhoneAudio>) -> Result<String, String>
     if running(&mut guard) {
         return Ok("running".to_string());
     }
+    // Fail fast with a readable reason instead of spawning scrcpy into the void.
+    let devices = Command::new(&adb)
+        .arg("devices")
+        .output()
+        .map_err(|e| format!("Không chạy được adb: {e}"))?;
+    let connected = String::from_utf8_lossy(&devices.stdout)
+        .lines()
+        .any(|line| line.ends_with("\tdevice"));
+    if !connected {
+        return Err("Chưa có điện thoại nào kết nối qua adb: cắm cáp USB và bật USB debugging.".to_string());
+    }
     // scrcpy shells out to adb, so make sure it can find it even from a GUI launch.
     let adb_dir = adb.parent().map(|p| p.display().to_string()).unwrap_or_default();
     let path = match std::env::var("PATH") {
         Ok(existing) if !existing.is_empty() => format!("{adb_dir}:{existing}"),
         _ => adb_dir,
     };
-    let child = Command::new(&scrcpy)
+    let mut child = Command::new(&scrcpy)
         .args(["--no-video", "--audio-source=output"])
         .env("PATH", path)
         .stdin(Stdio::null())
@@ -72,6 +83,12 @@ pub fn start_phone_audio(state: State<'_, PhoneAudio>) -> Result<String, String>
         .stderr(Stdio::null())
         .spawn()
         .map_err(|e| format!("Không chạy được scrcpy: {e}"))?;
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    if let Ok(Some(status)) = child.try_wait() {
+        return Err(format!(
+            "scrcpy dừng ngay khi khởi động ({status}). Kiểm tra cáp USB và USB debugging."
+        ));
+    }
     *guard = Some(child);
     Ok("started".to_string())
 }

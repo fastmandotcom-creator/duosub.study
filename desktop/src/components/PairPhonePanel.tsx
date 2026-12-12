@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-import { invokeSafe, isTauri } from '../platform/tauri';
+import { invokeOrError, invokeSafe, isTauri } from '../platform/tauri';
 import { useAppStore } from '../store/useAppStore';
 import { PairingQr } from './PairingQr';
 
@@ -49,13 +49,11 @@ export function PairPhonePanel() {
         // The audio is captioned by the normal system-audio session.
         await useAppStore.getState().start();
       }
-      const result = await invokeSafe<string>('start_phone_audio');
-      if (result === 'started' || result === 'running') {
+      const { value, error } = await invokeOrError<string>('start_phone_audio');
+      if (value === 'started' || value === 'running') {
         setPhoneAudio(true);
       } else {
-        setPhoneAudioError(
-          'Không bật được. Cần cài scrcpy (brew install scrcpy), adb và bật USB debugging trên điện thoại.',
-        );
+        setPhoneAudioError(error || 'Không bật được. Kiểm tra scrcpy, adb và USB debugging.');
       }
     } finally {
       setPhoneAudioBusy(false);

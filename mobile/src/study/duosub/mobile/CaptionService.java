@@ -2,6 +2,7 @@ package study.duosub.mobile;
 
 import android.accessibilityservice.AccessibilityService;
 import android.content.SharedPreferences;
+import android.graphics.Rect;
 import android.util.Log;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -27,6 +28,7 @@ public class CaptionService extends AccessibilityService {
     static final String PREFS = "duosub";
     static final String KEY_BRIDGE = "bridge_url";
     static final String KEY_PACKAGES = "packages";
+    static final String KEY_BOTTOM_ONLY = "bottom_only";
     static final String DEFAULT_BRIDGE = "http://127.0.0.1:4499";
 
     private static final String TAG = "DuoSubMobile";
@@ -62,17 +64,25 @@ public class CaptionService extends AccessibilityService {
             return;
         }
 
+        boolean bottomOnly = prefs.getBoolean(KEY_BOTTOM_ONLY, true);
         StringBuilder text = new StringBuilder();
         for (CharSequence part : event.getText()) {
             append(text, part);
         }
+        Rect textBounds = new Rect();
         AccessibilityNodeInfo source = event.getSource();
         if (source != null) {
-            collect(source, text, 0);
+            collect(source, text, 0, textBounds);
         }
 
         String caption = text.toString().trim().replaceAll("\\s+", " ");
         if (caption.length() < 2 || caption.length() > 500 || !fresh(caption)) {
+            return;
+        }
+        // Captions live at the bottom of the screen; app chrome (toolbars, tabs, address bar)
+        // does not. When the bounds are unknown the filter stays out of the way.
+        int screenHeight = getResources().getDisplayMetrics().heightPixels;
+        if (bottomOnly && !textBounds.isEmpty() && textBounds.centerY() < screenHeight / 2) {
             return;
         }
         send(prefs.getString(KEY_BRIDGE, DEFAULT_BRIDGE), caption);
@@ -87,14 +97,20 @@ public class CaptionService extends AccessibilityService {
         return false;
     }
 
-    private void collect(AccessibilityNodeInfo node, StringBuilder text, int depth) {
+    private void collect(AccessibilityNodeInfo node, StringBuilder text, int depth, Rect bounds) {
         if (node == null || depth > 6) {
             return;
         }
+        int before = text.length();
         append(text, node.getText());
         append(text, node.getContentDescription());
+        if (text.length() > before) {
+            Rect nodeBounds = new Rect();
+            node.getBoundsInScreen(nodeBounds);
+            bounds.union(nodeBounds);
+        }
         for (int i = 0; i < node.getChildCount(); i++) {
-            collect(node.getChild(i), text, depth + 1);
+            collect(node.getChild(i), text, depth + 1, bounds);
         }
     }
 

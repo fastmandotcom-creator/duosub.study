@@ -8,6 +8,7 @@ import android.os.Bundle;
 import android.provider.Settings;
 import android.view.View;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -16,6 +17,7 @@ import android.widget.TextView;
 public class MainActivity extends Activity {
     private EditText bridgeUrl;
     private EditText packageFilter;
+    private CheckBox bottomOnly;
     private TextView status;
 
     @Override
@@ -53,12 +55,18 @@ public class MainActivity extends Activity {
         packageFilter.setText(prefs.getString(CaptionService.KEY_PACKAGES, ""));
         root.addView(packageFilter);
 
+        bottomOnly = new CheckBox(this);
+        bottomOnly.setText("Chỉ đọc phụ đề ở nửa dưới màn hình");
+        bottomOnly.setChecked(prefs.getBoolean(CaptionService.KEY_BOTTOM_ONLY, true));
+        root.addView(bottomOnly);
+
         Button save = new Button(this);
         save.setText("Lưu");
         save.setOnClickListener(v -> {
             prefs.edit()
                     .putString(CaptionService.KEY_BRIDGE, bridgeUrl.getText().toString().trim())
                     .putString(CaptionService.KEY_PACKAGES, packageFilter.getText().toString().trim())
+                    .putBoolean(CaptionService.KEY_BOTTOM_ONLY, bottomOnly.isChecked())
                     .apply();
             status.setText("Đã lưu.");
         });

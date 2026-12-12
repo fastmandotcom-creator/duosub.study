@@ -1,6 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useAppStore } from '../store/useAppStore';
 import { translate } from '../i18n';
+import { PairPhonePanel } from '../components/PairPhonePanel';
 import { SourceChip } from '../components/SourceChip';
 import { StatusPill } from '../components/StatusPill';
 import { formatTimestamp } from '../history/export';
@@ -29,6 +30,7 @@ export function LiveView() {
   const openPermissions = useAppStore((s) => s.openPermissionSettings);
   const setView = useAppStore((s) => s.setView);
   const listRef = useRef<HTMLDivElement>(null);
+  const [pairOpen, setPairOpen] = useState(false);
   const t = (key: Parameters<typeof translate>[1]) => translate(settings.locale, key);
 
   useEffect(() => {
@@ -113,7 +115,7 @@ export function LiveView() {
 
       <div className="source-bar">
         <span className="source-pill on" title="Âm thanh hệ thống (luôn bật)">
-          <i className="source-dot" /> System
+          <i className="source-dot" /> Hệ thống
         </span>
         <button
           className={`source-pill ${settings.includeMicrophone ? 'on' : ''}`}
@@ -122,13 +124,25 @@ export function LiveView() {
         >
           <i className="source-dot" /> Mic
         </button>
-        <span
-          className={`source-pill ${lastPhoneAt > 0 ? 'on' : ''}`}
-          title="Phụ đề từ DuoSub Mobile gửi qua bridge (không cần bật phiên)"
+        <button
+          className={`source-pill ${lastPhoneAt > 0 ? 'on' : ''} ${pairOpen ? 'open' : ''}`}
+          onClick={() => setPairOpen((open) => !open)}
+          title="Ghép nối điện thoại: quét QR qua Wi-Fi hoặc dùng cáp USB"
+          aria-expanded={pairOpen}
         >
-          <i className="source-dot" /> Phone
-        </span>
+          <i className="source-dot" /> Điện thoại
+        </button>
       </div>
+
+      {pairOpen && (
+        <div className="pair-popover">
+          <div className="pair-popover-head">
+            <strong>Ghép nối điện thoại</strong>
+            <button className="button tiny ghost" onClick={() => setPairOpen(false)} aria-label="Đóng">×</button>
+          </div>
+          <PairPhonePanel />
+        </div>
+      )}
 
       <div className="caption-list" ref={listRef}>
         {interimText !== '' && (

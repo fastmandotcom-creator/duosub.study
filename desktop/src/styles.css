@@ -206,7 +206,13 @@ input[type='range'] { padding: 0; accent-color: var(--accent); }
 }
 button.source-pill { cursor: pointer; }
 button.source-pill:hover { color: var(--text); border-color: var(--muted); }
+.source-pill.open { color: var(--text); border-color: var(--muted); }
 .source-pill.on { color: var(--text); border-color: var(--accent); background: var(--accent-dim); }
+.pair-popover { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 12px 14px; margin-bottom: 10px; }
+.pair-popover-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.pair-toggle { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 4px 0; cursor: pointer; }
+.pair-toggle input { accent-color: var(--accent); }
+.pair-phone-panel small.muted { display: block; margin: 2px 0 6px; }
 .source-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .4; }
 .source-pill.on .source-dot { opacity: 1; background: var(--accent); }
 

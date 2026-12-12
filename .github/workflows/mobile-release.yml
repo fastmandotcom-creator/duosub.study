@@ -75,7 +75,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: duosub-mobile-apk
-          path: mobile/build/*.apk
+          path: mobile/build/duosub-mobile*.apk
           if-no-files-found: error
 
       - name: Attach the APK to the GitHub release

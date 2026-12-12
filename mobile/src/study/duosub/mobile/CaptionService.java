@@ -2,16 +2,28 @@ package study.duosub.mobile;
 
 import android.accessibilityservice.AccessibilityService;
 import android.content.SharedPreferences;
+import android.graphics.PixelFormat;
 import android.graphics.Rect;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.LinkedHashMap;
@@ -37,15 +49,179 @@ public class CaptionService extends AccessibilityService {
     /** Global throttle so a busy screen cannot flood the bridge. */
     private static final long MIN_INTERVAL_MS = 300;
 
+    /** Target language of the bilingual overlay. */
+    private static final String TARGET_LANGUAGE = "vi";
+    private static final int CACHE_SIZE = 200;
+    private static final long OVERLAY_HIDE_MS = 12_000;
+
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final Map<String, Long> seen = new LinkedHashMap<>();
     private final ArrayDeque<String> order = new ArrayDeque<>();
+    private final Handler main = new Handler(Looper.getMainLooper());
+    /** LRU cache: the same caption line is re-rendered many times by caption UIs. */
+    private final Map<String, String> translations =
+            new LinkedHashMap<String, String>(64, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, String> eldest) {
+                    return size() > CACHE_SIZE;
+                }
+            };
     private long lastSent;
+    private WindowManager windowManager;
+    private LinearLayout overlay;
+    private TextView overlaySource;
+    private TextView overlayTranslation;
+    private Runnable hideOverlay;
 
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
         Log.i(TAG, "caption service connected");
+        showOverlayWindow();
+    }
+
+    @Override
+    public void onDestroy() {
+        if (overlay != null && windowManager != null) {
+            windowManager.removeView(overlay);
+            overlay = null;
+        }
+        io.shutdownNow();
+        super.onDestroy();
+    }
+
+    private void showOverlayWindow() {
+        if (overlay != null) {
+            return;
+        }
+        windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackgroundColor(0xCC080A0F);
+        int pad = (int) (12 * getResources().getDisplayMetrics().density);
+        box.setPadding(pad, pad / 2, pad, pad / 2);
+        box.setVisibility(View.GONE);
+
+        overlaySource = new TextView(this);
+        overlaySource.setTextColor(0xFFFFFFFF);
+        overlaySource.setTextSize(16);
+        overlayTranslation = new TextView(this);
+        overlayTranslation.setTextColor(0xFF7CE7C3);
+        overlayTranslation.setTextSize(16);
+        box.addView(overlaySource);
+        box.addView(overlayTranslation);
+
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT);
+        params.gravity = Gravity.BOTTOM;
+        windowManager.addView(box, params);
+        overlay = box;
+    }
+
+    /** Renders EN source immediately and VI translation when it arrives. */
+    private void showBilingual(String source) {
+        if (overlay == null) {
+            return;
+        }
+        main.post(() -> {
+            overlay.setVisibility(View.VISIBLE);
+            overlaySource.setText(source);
+            overlayTranslation.setText("…");
+            Log.i(TAG, "overlay EN: " + source);
+            if (hideOverlay != null) {
+                main.removeCallbacks(hideOverlay);
+            }
+            hideOverlay = () -> overlay.setVisibility(View.GONE);
+            main.postDelayed(hideOverlay, OVERLAY_HIDE_MS);
+        });
+
+        String cached;
+        synchronized (translations) {
+            cached = translations.get(source);
+        }
+        if (cached != null) {
+            main.post(() -> overlayTranslation.setText(cached));
+            Log.i(TAG, "overlay VI (cache): " + cached);
+            return;
+        }
+        io.execute(() -> {
+            String translated = translateViaGoogle(source);
+            if (translated == null || translated.isEmpty()) {
+                main.post(() -> overlayTranslation.setText("(không dịch được)"));
+                return;
+            }
+            synchronized (translations) {
+                translations.put(source, translated);
+            }
+            main.post(() -> overlayTranslation.setText(translated));
+            Log.i(TAG, "overlay VI: " + translated);
+        });
+    }
+
+    /**
+     * Google's public no-key endpoints. The gtx host is rate-limited/blocked on many
+     * networks, so the lighter clients5 endpoint is tried first. Results are cached.
+     */
+    private static String translateViaGoogle(String text) {
+        String encoded;
+        try {
+            encoded = URLEncoder.encode(text, "UTF-8");
+        } catch (Exception error) {
+            return null;
+        }
+        String primary = "https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl="
+                + TARGET_LANGUAGE + "&q=" + encoded;
+        String fallback = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl="
+                + TARGET_LANGUAGE + "&dt=t&q=" + encoded;
+        String translated = fetchTranslation(primary);
+        if (translated == null || translated.isEmpty()) {
+            translated = fetchTranslation(fallback);
+        }
+        return translated;
+    }
+
+    /** Parses both response shapes: clients5 `[["vi text","en"]]`, gtx `[[["vi",...]],...]`. */
+    private static String fetchTranslation(String url) {
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(url).openConnection();
+            connection.setConnectTimeout(4000);
+            connection.setReadTimeout(6000);
+            connection.setRequestProperty("User-Agent", "Mozilla/5.0");
+            StringBuilder body = new StringBuilder();
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    body.append(line);
+                }
+            }
+            JSONArray first = new JSONArray(body.toString()).getJSONArray(0);
+            StringBuilder translated = new StringBuilder();
+            if (first.length() > 0 && first.get(0) instanceof JSONArray) {
+                // gtx: a list of [translated, source, ...] segment arrays.
+                for (int i = 0; i < first.length(); i++) {
+                    translated.append(first.getJSONArray(i).getString(0));
+                }
+            } else {
+                // clients5: [translated, detected language].
+                translated.append(first.getString(0));
+            }
+            return translated.toString().trim();
+        } catch (Exception error) {
+            Log.w(TAG, "translation endpoint failed: " + url.substring(0, Math.min(url.length(), 60)), error);
+            return null;
+        } finally {
+            if (connection != null) {
+                connection.disconnect();
+            }
+        }
     }
 
     @Override
@@ -86,6 +262,7 @@ public class CaptionService extends AccessibilityService {
             return;
         }
         send(prefs.getString(KEY_BRIDGE, DEFAULT_BRIDGE), caption);
+        showBilingual(caption);
     }
 
     private static boolean allowed(String filter, String packageName) {

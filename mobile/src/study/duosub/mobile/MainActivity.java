@@ -6,34 +6,29 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
-import android.media.MediaPlayer;
 import android.media.projection.MediaProjectionManager;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.View;
-import android.view.WindowManager;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
-/** Minimal settings screen: bridge URL, optional package filter, link to Accessibility settings. */
+/**
+ * Minimal settings screen: bridge address, translation language, Accessibility link and the
+ * MediaProjection audio capture that feeds the Mac's ASR. The phone never reads screen text.
+ */
 public class MainActivity extends Activity {
     private EditText bridgeUrl;
-    private EditText packageFilter;
-    private CheckBox bottomOnly;
     private TextView status;
-    private Button micButton;
     private Button projectionButton;
-    private MicStreamer micStreamer;
-    private MediaPlayer testPlayer;
 
-    private static final int MIC_PERMISSION = 7;
+    private static final int AUDIO_PERMISSION = 7;
     private static final int PROJECTION_REQUEST = 9;
     private static final String KEY_ONBOARDED = "onboarded";
 
@@ -90,13 +85,13 @@ public class MainActivity extends Activity {
         root.addView(title);
 
         TextView hint = new TextView(this);
-        hint.setText("Điện thoại đọc phụ đề đang hiển thị và gửi sang máy tính của bạn qua DuoSub.");
+        hint.setText("Điện thoại gửi âm thanh của app sang máy tính; Mac tạo phụ đề và gửi lại để hiện trên điện thoại.");
         hint.setPadding(0, (int) (8 * density), 0, (int) (16 * density));
         root.addView(hint);
 
         SharedPreferences prefs = getSharedPreferences(CaptionService.PREFS, MODE_PRIVATE);
 
-        // First run: the order matters (connect → accessibility → audio permissions).
+        // First run: the order matters (connect → overlay permission → audio permission).
         if (!prefs.getBoolean(KEY_ONBOARDED, false)) {
             LinearLayout card = new LinearLayout(this);
             card.setOrientation(LinearLayout.VERTICAL);
@@ -111,8 +106,8 @@ public class MainActivity extends Activity {
             TextView steps = new TextView(this);
             steps.setText(
                     "1. Ghép nối với máy tính: trên Mac mở Cài đặt → Ghép nối điện thoại rồi quét QR, hoặc nhập địa chỉ.\n"
-                            + "2. Bật Accessibility cho DuoSub Mobile để đọc phụ đề trên màn hình.\n"
-                            + "3. Cấp quyền micro / ghi màn hình khi bạn muốn gửi âm thanh.");
+                            + "2. Bật Accessibility cho DuoSub Mobile để hiện overlay phụ đề nổi.\n"
+                            + "3. Bấm “Bắt đầu stream app audio” và đồng ý quyền ghi âm thanh.");
             steps.setTextColor(0xFF1F2937);
             steps.setPadding(0, (int) (6 * density), 0, (int) (6 * density));
             card.addView(steps);
@@ -131,17 +126,6 @@ public class MainActivity extends Activity {
         bridgeUrl.setHint(CaptionService.DEFAULT_BRIDGE);
         bridgeUrl.setText(prefs.getString(CaptionService.KEY_BRIDGE, CaptionService.DEFAULT_BRIDGE));
         root.addView(bridgeUrl);
-
-        root.addView(label("Chỉ đọc từ các package này (phẩy, để trống = tất cả)", density));
-        packageFilter = new EditText(this);
-        packageFilter.setHint("com.google.android.apps.miphone.aiai.captions");
-        packageFilter.setText(prefs.getString(CaptionService.KEY_PACKAGES, ""));
-        root.addView(packageFilter);
-
-        bottomOnly = new CheckBox(this);
-        bottomOnly.setText("Chỉ đọc phụ đề ở nửa dưới màn hình");
-        bottomOnly.setChecked(prefs.getBoolean(CaptionService.KEY_BOTTOM_ONLY, true));
-        root.addView(bottomOnly);
 
         root.addView(label("Ngôn ngữ dịch overlay", density));
         Spinner targetSpinner = new Spinner(this);
@@ -174,8 +158,6 @@ public class MainActivity extends Activity {
         save.setOnClickListener(v -> {
             prefs.edit()
                     .putString(CaptionService.KEY_BRIDGE, bridgeUrl.getText().toString().trim())
-                    .putString(CaptionService.KEY_PACKAGES, packageFilter.getText().toString().trim())
-                    .putBoolean(CaptionService.KEY_BOTTOM_ONLY, bottomOnly.isChecked())
                     .apply();
             status.setText("Đã lưu.");
         });
@@ -193,22 +175,11 @@ public class MainActivity extends Activity {
                 startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         root.addView(openAccessibility);
 
-        micButton = new Button(this);
-        micButton.setText("Bắt đầu stream micro → Mac");
-        micButton.setOnClickListener(v -> toggleMic());
-        root.addView(micButton);
-
         projectionButton = new Button(this);
         projectionButton.setOnClickListener(v -> toggleProjection());
         root.addView(projectionButton);
 
-        Button testAudio = new Button(this);
-        testAudio.setText("Phát audio test");
-        testAudio.setOnClickListener(v -> playTestAudio());
-        root.addView(testAudio);
-
         status = new TextView(this);
-        status.setText("Bật DuoSub Mobile trong Accessibility để bắt đầu đọc caption.");
         status.setPadding(0, (int) (16 * density), 0, 0);
         root.addView(status);
 
@@ -240,55 +211,17 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    /** Mic PCM goes to the bridge's ASR; the Mac transcribes, the phone only captures. */
-    private void toggleMic() {
-        if (micStreamer != null && micStreamer.isRunning()) {
-            micStreamer.stop();
-            micStreamer = null;
-            micButton.setText("Bắt đầu stream micro → Mac");
-            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            status.setText("Đã dừng stream micro.");
-            return;
-        }
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, MIC_PERMISSION);
-            return;
-        }
-        startMic();
-    }
-
-    private void startMic() {
-        SharedPreferences prefs = getSharedPreferences(CaptionService.PREFS, MODE_PRIVATE);
-        micStreamer = new MicStreamer(prefs.getString(CaptionService.KEY_BRIDGE, CaptionService.DEFAULT_BRIDGE));
-        micStreamer.start();
-        micButton.setText("Dừng stream micro");
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        status.setText("Đang stream micro sang Mac…");
-    }
-
-    /** Plays a pushed mp3 from the app's own files dir, to verify playback capture offline. */
-    private void playTestAudio() {
-        try {
-            if (testPlayer != null) {
-                testPlayer.release();
-            }
-            java.io.File file = new java.io.File(getExternalFilesDir(null), "test.mp3");
-            testPlayer = new MediaPlayer();
-            testPlayer.setDataSource(file.getAbsolutePath());
-            testPlayer.prepare();
-            testPlayer.start();
-            status.setText("Đang phát audio test…");
-        } catch (Exception error) {
-            status.setText("Không phát được audio test: " + error.getMessage());
-        }
-    }
-
     /** MediaProjection captures what other apps play (Android 10+; apps may opt out). */
     private void toggleProjection() {
         if (AudioCaptureService.RUNNING.get()) {
             startService(new Intent(this, AudioCaptureService.class)
                     .setAction(AudioCaptureService.ACTION_STOP));
             status.setText("Đã dừng stream app audio.");
+            syncProjectionButton();
+            return;
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, AUDIO_PERMISSION);
             return;
         }
         MediaProjectionManager manager = getSystemService(MediaProjectionManager.class);
@@ -323,31 +256,23 @@ public class MainActivity extends Activity {
         super.onResume();
         syncProjectionButton();
         // Coming back from the Accessibility settings: say plainly whether the service is on.
-        if (status != null && !accessibilityEnabled()) {
-            status.setText("Accessibility CHƯA bật cho DuoSub Mobile — bấm “Mở Accessibility settings”.");
+        if (status != null) {
+            if (!accessibilityEnabled()) {
+                status.setText("Accessibility CHƯA bật cho DuoSub Mobile — bấm “Mở Accessibility settings”.");
+            } else if (status.getText().length() == 0
+                    || status.getText().toString().startsWith("Accessibility CHƯA bật")) {
+                status.setText("Accessibility đã bật.");
+            }
         }
     }
 
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == MIC_PERMISSION && grantResults.length > 0
+        if (requestCode == AUDIO_PERMISSION && grantResults.length > 0
                 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-            startMic();
+            toggleProjection();
         }
-    }
-
-    @Override
-    protected void onDestroy() {
-        if (micStreamer != null) {
-            micStreamer.stop();
-            micStreamer = null;
-        }
-        if (testPlayer != null) {
-            testPlayer.release();
-            testPlayer = null;
-        }
-        super.onDestroy();
     }
 
     private TextView label(String text, float density) {

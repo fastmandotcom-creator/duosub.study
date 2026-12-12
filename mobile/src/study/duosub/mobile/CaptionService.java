@@ -3,15 +3,12 @@ package study.duosub.mobile;
 import android.accessibilityservice.AccessibilityService;
 import android.content.SharedPreferences;
 import android.graphics.PixelFormat;
-import android.graphics.Rect;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
-import android.view.accessibility.AccessibilityEvent;
-import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -20,27 +17,23 @@ import org.json.JSONObject;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
-import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayDeque;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Reads text that accessibility already exposes (Live Caption, meeting apps, any visible
- * caption) and forwards it to the bridge's /ingest endpoint. No audio capture, no app opt-in
- * required: the phone's own accessibility layer is the source, the Mac is the hub.
+ * Hosts the floating caption overlay and mirrors the bridge's /events stream onto it: the
+ * phone sends app audio (MediaProjection) to the Mac, the Mac runs the ASR, and the resulting
+ * captions come back here. No screen text is read from other apps.
  */
 public class CaptionService extends AccessibilityService {
     static final String PREFS = "duosub";
     static final String KEY_BRIDGE = "bridge_url";
-    static final String KEY_PACKAGES = "packages";
-    static final String KEY_BOTTOM_ONLY = "bottom_only";
     static final String KEY_TARGET_LANG = "target_lang";
     static final String KEY_OVERLAY_X = "overlay_x";
     static final String KEY_OVERLAY_Y = "overlay_y";
@@ -49,19 +42,13 @@ public class CaptionService extends AccessibilityService {
     static final String DEFAULT_BRIDGE = "http://127.0.0.1:4499";
 
     private static final String TAG = "DuoSubMobile";
-    /** Same line is not resent within this window (caption UIs re-render constantly). */
-    private static final long DEDUPE_MS = 20_000;
-    /** Global throttle so a busy screen cannot flood the bridge. */
-    private static final long MIN_INTERVAL_MS = 300;
-
-    private static final int CACHE_SIZE = 200;
+    private static final long RECONNECT_MS = 2_000;
     private static final long OVERLAY_HIDE_MS = 12_000;
-    /** Screen-text scraping is disabled: the phone is an audio producer for the Mac's ASR. */
-    private static final boolean READ_SCREEN_TEXT = false;
+    private static final int CACHE_SIZE = 200;
 
+    /** Translations run here; the event stream keeps its own thread so it never blocks them. */
     private final ExecutorService io = Executors.newSingleThreadExecutor();
-    private final Map<String, Long> seen = new LinkedHashMap<>();
-    private final ArrayDeque<String> order = new ArrayDeque<>();
+    private final ExecutorService stream = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
     /** LRU cache: the same caption line is re-rendered many times by caption UIs. */
     private final Map<String, String> translations =
@@ -71,7 +58,8 @@ public class CaptionService extends AccessibilityService {
                     return size() > CACHE_SIZE;
                 }
             };
-    private long lastSent;
+    private volatile boolean running = true;
+    private volatile HttpURLConnection eventsConnection;
     private WindowManager windowManager;
     private WindowManager.LayoutParams overlayParams;
     private SharedPreferences prefs;
@@ -85,16 +73,112 @@ public class CaptionService extends AccessibilityService {
         super.onServiceConnected();
         Log.i(TAG, "caption service connected");
         showOverlayWindow();
+        startEventStream();
     }
 
     @Override
     public void onDestroy() {
+        running = false;
+        HttpURLConnection connection = eventsConnection;
+        if (connection != null) {
+            // Unblocks the reader thread waiting on the stream.
+            connection.disconnect();
+        }
         if (overlay != null && windowManager != null) {
             windowManager.removeView(overlay);
             overlay = null;
         }
+        stream.shutdownNow();
         io.shutdownNow();
         super.onDestroy();
+    }
+
+    /**
+     * Follows the bridge's SSE stream forever: `since=latest` skips old captions, and a dropped
+     * connection (Wi-Fi blip, Mac asleep) reconnects with a short backoff.
+     */
+    private void startEventStream() {
+        stream.execute(() -> {
+            while (running) {
+                String base = bridgeUrl().replaceAll("/+$", "");
+                HttpURLConnection connection = null;
+                try {
+                    connection = (HttpURLConnection) new URL(base + "/events?since=latest").openConnection();
+                    connection.setConnectTimeout(4_000);
+                    // SSE is long-lived: keep-alive comments arrive every 15 s, so no read timeout.
+                    connection.setReadTimeout(0);
+                    connection.setRequestProperty("Accept", "text/event-stream");
+                    eventsConnection = connection;
+                    try (BufferedReader reader = new BufferedReader(
+                            new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
+                        String event = "";
+                        String line;
+                        while (running && (line = reader.readLine()) != null) {
+                            if (line.startsWith("event:")) {
+                                event = line.substring(6).trim();
+                            } else if (line.startsWith("data:") && "segment".equals(event)) {
+                                onSegment(line.substring(5).trim());
+                            } else if (line.isEmpty()) {
+                                event = "";
+                            }
+                            if (!base.equals(bridgeUrl().replaceAll("/+$", ""))) {
+                                // A new address was saved: drop this stream and reconnect there.
+                                break;
+                            }
+                        }
+                    }
+                } catch (Exception error) {
+                    if (running) {
+                        Log.w(TAG, "events stream lost: " + error.getMessage());
+                    }
+                } finally {
+                    eventsConnection = null;
+                    if (connection != null) {
+                        connection.disconnect();
+                    }
+                }
+                if (!running) {
+                    return;
+                }
+                try {
+                    Thread.sleep(RECONNECT_MS);
+                } catch (InterruptedException stop) {
+                    return;
+                }
+            }
+        });
+    }
+
+    private String bridgeUrl() {
+        return getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getString(KEY_BRIDGE, DEFAULT_BRIDGE);
+    }
+
+    @Override
+    public void onAccessibilityEvent(android.view.accessibility.AccessibilityEvent event) {
+        // Never read other apps' screen text: the phone only sends audio to the Mac.
+    }
+
+    @Override
+    public void onInterrupt() {
+        // Nothing to interrupt: the overlay is driven by the bridge stream.
+    }
+
+    /** One bridge event (flattened `{"seq":…,"kind":"segment","text":…,"final":…}`). */
+    private void onSegment(String json) {
+        try {
+            JSONObject event = new JSONObject(json);
+            if (!"segment".equals(event.optString("kind"))) {
+                return;
+            }
+            String text = event.optString("text", "").trim();
+            if (text.isEmpty()) {
+                return;
+            }
+            showCaption(text, event.optBoolean("final", false));
+        } catch (Exception error) {
+            Log.w(TAG, "bad segment event", error);
+        }
     }
 
     private void showOverlayWindow() {
@@ -243,8 +327,8 @@ public class CaptionService extends AccessibilityService {
         }
     }
 
-    /** Renders the source immediately and its translation when it arrives. */
-    private void showBilingual(String source) {
+    /** Renders one segment: the source immediately, the translation once it is final. */
+    private void showCaption(String source, boolean isFinal) {
         if (overlay == null) {
             return;
         }
@@ -255,7 +339,7 @@ public class CaptionService extends AccessibilityService {
         main.post(() -> {
             overlay.setVisibility(View.VISIBLE);
             overlaySource.setText(source);
-            overlayTranslation.setText("…");
+            overlayTranslation.setText(isFinal ? "…" : "");
             Log.i(TAG, "overlay EN: " + source);
             if (hideOverlay != null) {
                 main.removeCallbacks(hideOverlay);
@@ -263,6 +347,10 @@ public class CaptionService extends AccessibilityService {
             hideOverlay = () -> overlay.setVisibility(View.GONE);
             main.postDelayed(hideOverlay, OVERLAY_HIDE_MS);
         });
+        if (!isFinal) {
+            // Partials are revised constantly; translating each revision would spam the endpoint.
+            return;
+        }
 
         String cached;
         synchronized (translations) {
@@ -345,188 +433,5 @@ public class CaptionService extends AccessibilityService {
                 connection.disconnect();
             }
         }
-    }
-
-    @Override
-    public void onAccessibilityEvent(AccessibilityEvent event) {
-        // Audio-only by product decision: captions come from MediaProjection audio → Mac ASR,
-        // never from scraping other apps' accessibility text. The service stays bound only to
-        // host the overlay window.
-        if (!READ_SCREEN_TEXT || event == null) {
-            return;
-        }
-        CharSequence packageName = event.getPackageName();
-        if (packageName == null || getPackageName().contentEquals(packageName)) {
-            return;
-        }
-
-        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-        String filter = prefs.getString(KEY_PACKAGES, "").trim();
-        if (!filter.isEmpty() && !allowed(filter, packageName.toString())) {
-            return;
-        }
-
-        boolean bottomOnly = prefs.getBoolean(KEY_BOTTOM_ONLY, true);
-        StringBuilder text = new StringBuilder();
-        Rect textBounds = new Rect();
-        AccessibilityNodeInfo source = event.getSource();
-        if (source != null) {
-            collect(source, text, 0, textBounds, false);
-        } else {
-            // No node to inspect: keep the raw text, the position and length filters still apply.
-            for (CharSequence part : event.getText()) {
-                append(text, part);
-            }
-        }
-
-        String caption = text.toString().trim().replaceAll("\\s+", " ");
-        if (caption.length() < 2 || caption.length() > 500 || !fresh(caption)) {
-            return;
-        }
-        // Captions live at the bottom of the screen; app chrome (toolbars, tabs, address bar)
-        // does not. When the bounds are unknown the filter stays out of the way.
-        int screenHeight = getResources().getDisplayMetrics().heightPixels;
-        if (bottomOnly && !textBounds.isEmpty() && textBounds.centerY() < screenHeight / 2) {
-            return;
-        }
-        send(prefs.getString(KEY_BRIDGE, DEFAULT_BRIDGE), caption);
-        showBilingual(caption);
-    }
-
-    private static boolean allowed(String filter, String packageName) {
-        for (String entry : filter.split(",")) {
-            if (entry.trim().equals(packageName)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * Captions are plain leaf text, outside scrollable lists and not interactive. Everything
-     * else (buttons, tabs, fields, comments and descriptions inside lists) is app chrome:
-     * that is exactly the junk YouTube used to flood the pipeline with.
-     */
-    private void collect(
-            AccessibilityNodeInfo node, StringBuilder text, int depth, Rect bounds, boolean inScrollable) {
-        if (node == null || depth > 6) {
-            return;
-        }
-        boolean scrollable = inScrollable || node.isScrollable();
-        boolean interactive = node.isClickable() || node.isEditable() || node.isCheckable()
-                || node.isPassword();
-        if (interactive) {
-            // A button/card brings its label and its children with it (ads, tabs, list rows):
-            // nothing inside is a caption.
-            return;
-        }
-        boolean leaf = node.getChildCount() == 0;
-        if (!scrollable && leaf) {
-            CharSequence value = node.getText();
-            if (value == null || value.length() == 0) {
-                // Icons expose their meaning as contentDescription; captions use text.
-                value = node.getContentDescription();
-            }
-            if (looksLikeCaption(value)) {
-                int before = text.length();
-                append(text, value);
-                if (text.length() > before) {
-                    Rect nodeBounds = new Rect();
-                    node.getBoundsInScreen(nodeBounds);
-                    bounds.union(nodeBounds);
-                }
-            }
-        }
-        for (int i = 0; i < node.getChildCount(); i++) {
-            collect(node.getChild(i), text, depth + 1, bounds, scrollable);
-        }
-    }
-
-    /** At least two letters: rejects counters, timestamps and icon glyphs. */
-    private static boolean looksLikeCaption(CharSequence value) {
-        if (value == null) {
-            return false;
-        }
-        int letters = 0;
-        for (int i = 0; i < value.length(); i++) {
-            if (Character.isLetter(value.charAt(i))) {
-                letters++;
-            }
-        }
-        return letters >= 2 && value.length() <= 500;
-    }
-
-    private static void append(StringBuilder text, CharSequence part) {
-        if (part == null) {
-            return;
-        }
-        String value = part.toString().trim();
-        if (value.isEmpty() || text.indexOf(value) >= 0) {
-            return;
-        }
-        if (text.length() > 0) {
-            text.append(' ');
-        }
-        text.append(value);
-    }
-
-    private boolean fresh(String caption) {
-        long now = System.currentTimeMillis();
-        Long last = seen.get(caption);
-        if (last != null && now - last < DEDUPE_MS) {
-            return false;
-        }
-        if (now - lastSent < MIN_INTERVAL_MS) {
-            return false;
-        }
-        lastSent = now;
-        seen.put(caption, now);
-        order.addLast(caption);
-        while (order.size() > 80) {
-            seen.remove(order.removeFirst());
-        }
-        return true;
-    }
-
-    private void send(String base, String caption) {
-        io.execute(() -> {
-            HttpURLConnection connection = null;
-            try {
-                URL url = new URL(base.replaceAll("/+$", "") + "/ingest");
-                connection = (HttpURLConnection) url.openConnection();
-                connection.setConnectTimeout(3000);
-                connection.setReadTimeout(3000);
-                connection.setRequestMethod("POST");
-                connection.setDoOutput(true);
-                connection.setRequestProperty("Content-Type", "application/json");
-
-                JSONObject body = new JSONObject();
-                body.put("text", caption);
-                body.put("source", "phone");
-                body.put("session_id", "phone");
-                body.put("language", "auto");
-                body.put("final", true);
-
-                byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
-                try (OutputStream out = connection.getOutputStream()) {
-                    out.write(bytes);
-                }
-                int code = connection.getResponseCode();
-                if (code < 200 || code >= 300) {
-                    Log.w(TAG, "ingest HTTP " + code);
-                }
-            } catch (Exception error) {
-                Log.w(TAG, "ingest failed", error);
-            } finally {
-                if (connection != null) {
-                    connection.disconnect();
-                }
-            }
-        });
-    }
-
-    @Override
-    public void onInterrupt() {
-        // Nothing to interrupt: events are pushed by the system.
     }
 }

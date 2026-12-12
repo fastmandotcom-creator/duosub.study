@@ -56,6 +56,8 @@ public class CaptionService extends AccessibilityService {
 
     private static final int CACHE_SIZE = 200;
     private static final long OVERLAY_HIDE_MS = 12_000;
+    /** Screen-text scraping is disabled: the phone is an audio producer for the Mac's ASR. */
+    private static final boolean READ_SCREEN_TEXT = false;
 
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final Map<String, Long> seen = new LinkedHashMap<>();
@@ -347,7 +349,10 @@ public class CaptionService extends AccessibilityService {
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (event == null) {
+        // Audio-only by product decision: captions come from MediaProjection audio → Mac ASR,
+        // never from scraping other apps' accessibility text. The service stays bound only to
+        // host the overlay window.
+        if (!READ_SCREEN_TEXT || event == null) {
             return;
         }
         CharSequence packageName = event.getPackageName();

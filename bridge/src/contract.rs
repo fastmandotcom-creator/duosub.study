@@ -91,10 +91,12 @@ pub fn segment_payload(
             wisp_core::transcript::AudioSourceKind::Microphone => "microphone",
             wisp_core::transcript::AudioSourceKind::System => "system",
             wisp_core::transcript::AudioSourceKind::File => "file",
+            wisp_core::transcript::AudioSourceKind::Phone => "phone",
             // #[non_exhaustive]: an unknown kind is an honest "other", never a dropped event.
             _ => "other",
         },
-        origin: None,
+        origin: matches!(segment.source, wisp_core::transcript::AudioSourceKind::Phone)
+            .then(|| "phone".to_owned()),
         confidence: segment.confidence,
         language: language.to_owned(),
         t0_ms: segment.start.as_millis() as u64,

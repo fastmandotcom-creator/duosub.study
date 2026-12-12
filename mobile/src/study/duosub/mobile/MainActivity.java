@@ -10,11 +10,15 @@ import android.media.MediaPlayer;
 import android.media.projection.MediaProjectionManager;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.view.View;
 import android.view.WindowManager;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.Spinner;
 import android.widget.TextView;
 
 /** Minimal settings screen: bridge URL, optional package filter, link to Accessibility settings. */
@@ -70,6 +74,32 @@ public class MainActivity extends Activity {
         bottomOnly.setText("Chỉ đọc phụ đề ở nửa dưới màn hình");
         bottomOnly.setChecked(prefs.getBoolean(CaptionService.KEY_BOTTOM_ONLY, true));
         root.addView(bottomOnly);
+
+        root.addView(label("Ngôn ngữ dịch overlay", density));
+        Spinner targetSpinner = new Spinner(this);
+        final String[] targetCodes = {"vi", "ja", "en", "ko", "zh"};
+        String[] targetNames = {"Tiếng Việt", "日本語", "English", "한국어", "中文"};
+        ArrayAdapter<String> targetAdapter = new ArrayAdapter<>(
+                this, android.R.layout.simple_spinner_item, targetNames);
+        targetAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        targetSpinner.setAdapter(targetAdapter);
+        String savedTarget = prefs.getString(CaptionService.KEY_TARGET_LANG, CaptionService.DEFAULT_TARGET_LANG);
+        for (int i = 0; i < targetCodes.length; i++) {
+            if (targetCodes[i].equals(savedTarget)) {
+                targetSpinner.setSelection(i);
+            }
+        }
+        targetSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                prefs.edit().putString(CaptionService.KEY_TARGET_LANG, targetCodes[position]).apply();
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+            }
+        });
+        root.addView(targetSpinner);
 
         Button save = new Button(this);
         save.setText("Lưu");

@@ -41,6 +41,8 @@ public class CaptionService extends AccessibilityService {
     static final String KEY_BRIDGE = "bridge_url";
     static final String KEY_PACKAGES = "packages";
     static final String KEY_BOTTOM_ONLY = "bottom_only";
+    static final String KEY_TARGET_LANG = "target_lang";
+    static final String DEFAULT_TARGET_LANG = "vi";
     static final String DEFAULT_BRIDGE = "http://127.0.0.1:4499";
 
     private static final String TAG = "DuoSubMobile";
@@ -49,8 +51,6 @@ public class CaptionService extends AccessibilityService {
     /** Global throttle so a busy screen cannot flood the bridge. */
     private static final long MIN_INTERVAL_MS = 300;
 
-    /** Target language of the bilingual overlay. */
-    private static final String TARGET_LANGUAGE = "vi";
     private static final int CACHE_SIZE = 200;
     private static final long OVERLAY_HIDE_MS = 12_000;
 
@@ -124,11 +124,15 @@ public class CaptionService extends AccessibilityService {
         overlay = box;
     }
 
-    /** Renders EN source immediately and VI translation when it arrives. */
+    /** Renders the source immediately and its translation when it arrives. */
     private void showBilingual(String source) {
         if (overlay == null) {
             return;
         }
+        String target = getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getString(KEY_TARGET_LANG, DEFAULT_TARGET_LANG);
+        // Cache per target language: switching the selector must not reuse another language.
+        String cacheKey = target + '\u0000' + source;
         main.post(() -> {
             overlay.setVisibility(View.VISIBLE);
             overlaySource.setText(source);
@@ -143,24 +147,24 @@ public class CaptionService extends AccessibilityService {
 
         String cached;
         synchronized (translations) {
-            cached = translations.get(source);
+            cached = translations.get(cacheKey);
         }
         if (cached != null) {
             main.post(() -> overlayTranslation.setText(cached));
-            Log.i(TAG, "overlay VI (cache): " + cached);
+            Log.i(TAG, "overlay " + target + " (cache): " + cached);
             return;
         }
         io.execute(() -> {
-            String translated = translateViaGoogle(source);
+            String translated = translateViaGoogle(source, target);
             if (translated == null || translated.isEmpty()) {
                 main.post(() -> overlayTranslation.setText("(không dịch được)"));
                 return;
             }
             synchronized (translations) {
-                translations.put(source, translated);
+                translations.put(cacheKey, translated);
             }
             main.post(() -> overlayTranslation.setText(translated));
-            Log.i(TAG, "overlay VI: " + translated);
+            Log.i(TAG, "overlay " + target + ": " + translated);
         });
     }
 
@@ -168,7 +172,7 @@ public class CaptionService extends AccessibilityService {
      * Google's public no-key endpoints. The gtx host is rate-limited/blocked on many
      * networks, so the lighter clients5 endpoint is tried first. Results are cached.
      */
-    private static String translateViaGoogle(String text) {
+    private static String translateViaGoogle(String text, String target) {
         String encoded;
         try {
             encoded = URLEncoder.encode(text, "UTF-8");
@@ -176,9 +180,9 @@ public class CaptionService extends AccessibilityService {
             return null;
         }
         String primary = "https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl="
-                + TARGET_LANGUAGE + "&q=" + encoded;
+                + target + "&q=" + encoded;
         String fallback = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl="
-                + TARGET_LANGUAGE + "&dt=t&q=" + encoded;
+                + target + "&dt=t&q=" + encoded;
         String translated = fetchTranslation(primary);
         if (translated == null || translated.isEmpty()) {
             translated = fetchTranslation(fallback);

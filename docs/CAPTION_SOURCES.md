@@ -29,24 +29,25 @@ The phone is a **producer**, never the ASR target: the Mac is stronger and audio
 
 ## Phone path, phased
 
-### Phase 1 — reuse scrcpy (no phone app, works today)
+### Phase 1 — mirror the screen and read it (verified on a Nokia C32 / Android 13)
 
-`scrcpy` forwards Android audio to the Mac over USB or Wi-Fi (Android 11+). The bridge already
-captures macOS system audio, so forwarded phone audio is transcribed like any meeting audio.
+Most apps do not let scrcpy capture their audio: Android's playback capture is opt-in per app,
+and Chrome was verified to forward **silence** (BlackHole recorded -91 dB while the phone played).
+So audio forwarding alone cannot be trusted as a caption source.
+
+What works universally is reading the captions the phone already displays:
 
 ```bash
-brew install scrcpy           # already installed here (5.0.1)
-adb devices                   # phone must be listed as "device" (not "unauthorized")
-scrcpy --no-video --no-window --audio-source=output
+adb devices                              # must show "device", not "unauthorized"
+scripts/phone-caption-ocr.py             # live loop: screencap → Apple Vision OCR → new lines
+scripts/phone-caption-ocr.py --once --all # one frame, every line with its box
 ```
 
-Then start captions in DuoSub Desktop. Notes:
-
-- `--audio-source=output` forwards all phone playback and mutes the phone speaker.
-- `--audio-source=voice-performance` is better for calls if the ROM supports it.
-- Wi-Fi: `adb connect <phone-ip>:<port>` (wireless debugging) then the same scrcpy command.
-- USB needs **USB debugging** and the RSA "Allow" prompt; macOS must see the phone as an adb
-  device. `ioreg -p IOUSB` showing the phone is not enough.
+- The phone renders; the Mac recognises with Vision OCR (verified: caption read with confidence 1.00).
+- Measured on a Nokia C32: screencap ~0.66s + accurate OCR ~0.23s → about 1s per caption update.
+- Works for any app whose captions are visible: Android Live Caption, meeting apps, video players.
+- `uiautomator dump` is not a substitute: for Chrome it exposes only the address bar, not web text.
+- USB needs **USB debugging** and the RSA "Allow" prompt. `ioreg -p IOUSB` showing the phone is not enough.
 
 ### Phase 2 — DuoSub Mobile companion (best practice)
 

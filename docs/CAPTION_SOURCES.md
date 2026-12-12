@@ -70,7 +70,11 @@ A small Android app owned by this project:
 2. 16 kHz mono PCM (or Opus) is streamed to the bridge over WebSocket.
 3. Transport:
    - **USB:** `adb reverse tcp:4499 tcp:4499` → the app posts to `127.0.0.1:4499`.
-   - **Wi-Fi:** QR pairing (LAN IP + one-time token) → no adb, no open port.
+   - **Wi-Fi:** QR pairing (implemented in desktop 1.3.0 / mobile 0.3.0): the desktop shows a
+     `duosub://pair?url=http://<lan-ip>:4499` QR (Settings → Pair phone) and the phone fills its
+     bridge URL from it. The phone can reach the Mac only after the user opts into LAN binding,
+     which restarts the bridge on `0.0.0.0`. Token auth stays available through the bridge's
+     `DUOSUB_TOKEN`, but the QR does not provision a token yet.
 4. The bridge tags events with `origin: "phone"` and runs the same VAD/ASR pipeline.
 
 Why our own app instead of gluing OSS tools: no existing OSS reliably extracts caption text or
@@ -106,7 +110,8 @@ way.
 
 ## Security
 
-- Ingest binds loopback only; USB uses `adb reverse`, never a LAN port.
-- Wi-Fi ingest requires a per-install token (QR) and mDNS discovery of the Mac.
+- Ingest binds loopback by default; USB uses `adb reverse`, never a LAN port.
+- Wi-Fi pairing is opt-in (Settings → Pair phone). It binds the bridge to `0.0.0.0`, so enable it
+  only on a trusted network; the bridge's token auth (`DUOSUB_TOKEN`) can be set alongside it.
 - Audio never leaves the Mac; only recognised text can reach a cloud translator, and only when
   the user enables it.

@@ -2,7 +2,7 @@ import { parseSseChunk } from '@duosub/caption-contract';
 import type { TranslateRequest, TranslationProvider, Translator } from './types';
 
 export interface CloudTranslatorOptions {
-  provider: Exclude<TranslationProvider, 'none'>;
+  provider: Exclude<TranslationProvider, 'none' | 'google'>;
   apiKey: string;
   model?: string;
   targetLanguage?: string;
@@ -41,7 +41,7 @@ export function translatePrompt(req: TranslateRequest): string {
  * `cloudLiveCaptionProducer`, which streams *audio* to a vendor's ASR+MT model.
  */
 export class CloudTranslator implements Translator {
-  readonly id: Exclude<TranslationProvider, 'none'>;
+  readonly id: Exclude<TranslationProvider, 'none' | 'google'>;
   readonly label: string;
   readonly requiresKey = true;
   private readonly apiKey: string;

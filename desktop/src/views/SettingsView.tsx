@@ -118,6 +118,7 @@ export function SettingsView() {
               value={settings.translationProvider}
               onChange={(e) => setSettings({ translationProvider: e.target.value as TranslationProvider })}
             >
+              <option value="google">Google Translate · free (cached)</option>
               <option value="gemini">Gemini · text streaming</option>
               <option value="openai">OpenAI · text streaming</option>
               <option value="none">Không dịch</option>
@@ -133,13 +134,13 @@ export function SettingsView() {
               <option value="ko">한국어</option>
             </select>
           </label>
-          {settings.translationProvider !== 'none' && (
+          {settings.translationProvider !== 'none' && settings.translationProvider !== 'google' && (
             <>
               <label className="field">
                 <span>{t('apiKey')}</span>
                 <input
                   type="password"
-                  value={settings.apiKeys[settings.translationProvider]}
+                  value={settings.apiKeys[settings.translationProvider] ?? ''}
                   onChange={(e) =>
                     setSettings({ apiKeys: { ...settings.apiKeys, [settings.translationProvider]: e.target.value } })
                   }
@@ -149,7 +150,7 @@ export function SettingsView() {
                 <span>{t('modelId')}</span>
                 <input
                   placeholder={settings.translationProvider === 'gemini' ? 'gemini-2.5-flash-lite' : 'gpt-4o-mini'}
-                  value={settings.models[settings.translationProvider]}
+                  value={settings.models[settings.translationProvider] ?? ''}
                   onChange={(e) =>
                     setSettings({ models: { ...settings.models, [settings.translationProvider]: e.target.value } })
                   }

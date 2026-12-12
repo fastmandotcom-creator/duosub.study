@@ -15,6 +15,11 @@ describe('translation policy', () => {
     expect(resolveTranslationProvider('gemini', { gemini: 'AIza...' })).toBe('gemini');
   });
 
+  it('enables the free Google provider without any key', () => {
+    expect(resolveTranslationProvider('google', {})).toBe('google');
+    expect(resolveTranslationProvider('google', undefined)).toBe('google');
+  });
+
   it('always respects an explicit none', () => {
     expect(resolveTranslationProvider('none', { gemini: 'AIza...' })).toBe('none');
   });

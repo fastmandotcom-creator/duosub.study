@@ -6,6 +6,8 @@ export function resolveTranslationProvider(
   apiKeys: Partial<Record<'gemini' | 'openai', string>> | undefined,
 ): TranslationProvider {
   if (selected === undefined || selected === 'none') return 'none';
+  // The free Google endpoint needs no key.
+  if (selected === 'google') return 'google';
   const key = apiKeys?.[selected]?.trim() ?? '';
   return key === '' ? 'none' : selected;
 }

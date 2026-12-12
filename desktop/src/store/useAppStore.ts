@@ -12,6 +12,7 @@ import { emitSafe, invokeSafe } from '../platform/tauri';
 import { translate, type Locale } from '../i18n';
 import { capabilitiesFor, defaultFamilyFor, detectHostOS, type HostCapabilities, type HostOS } from '../platform/os';
 import { CloudTranslator, NoopTranslator } from '../translation/cloudTranslator';
+import { GoogleTranslator } from '../translation/googleTranslator';
 import { resolveTranslationProvider } from '../translation/policy';
 import { TranslationPipeline } from '../translation/pipeline';
 import type { Translator, TranslationProvider } from '../translation/types';
@@ -24,8 +25,8 @@ export interface Settings {
   family: string;
   targetLanguage: string;
   translationProvider: TranslationProvider;
-  apiKeys: Record<'gemini' | 'openai', string>;
-  models: Record<'gemini' | 'openai', string>;
+  apiKeys: Partial<Record<TranslationProvider, string>>;
+  models: Partial<Record<TranslationProvider, string>>;
   overlayEnabled: boolean;
   autostart: boolean;
   hotkeysEnabled: boolean;
@@ -141,12 +142,13 @@ let leaseTimer: ReturnType<typeof setInterval> | null = null;
 
 function buildTranslator(settings: Settings): Translator | null {
   if (settings.translationProvider === 'none') return new NoopTranslator();
-  const key = settings.apiKeys[settings.translationProvider].trim();
+  if (settings.translationProvider === 'google') return new GoogleTranslator();
+  const key = (settings.apiKeys[settings.translationProvider] ?? '').trim();
   if (key === '') return null;
   return new CloudTranslator({
     provider: settings.translationProvider,
     apiKey: key,
-    model: settings.models[settings.translationProvider].trim() || undefined,
+    model: (settings.models[settings.translationProvider] ?? '').trim() || undefined,
   });
 }
 

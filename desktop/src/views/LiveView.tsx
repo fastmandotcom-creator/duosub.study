@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useAppStore } from '../store/useAppStore';
 import { translate } from '../i18n';
+import { SourceChip } from '../components/SourceChip';
 import { StatusPill } from '../components/StatusPill';
 import { formatTimestamp } from '../history/export';
 import { installHintFor } from '../bridge/install';
@@ -127,7 +128,7 @@ export function LiveView() {
             <article className={`caption-row ${row.final ? 'final' : 'partial'}`} key={row.id}>
               <div className="caption-meta">
                 <span className="caption-time">{formatTimestamp(row.t0Ms, '.')}</span>
-                <span className="badge">{row.source}</span>
+                <SourceChip origin={row.origin ?? row.source} />
                 {row.speaker !== undefined && <span className="badge">spk {row.speaker}</span>}
                 {!row.final && <span className="badge live">partial</span>}
               </div>

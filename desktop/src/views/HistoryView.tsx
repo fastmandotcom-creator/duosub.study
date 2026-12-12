@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useAppStore } from '../store/useAppStore';
+import { SourceChip } from '../components/SourceChip';
 import { translate } from '../i18n';
 import { exportCaptions, formatTimestamp, type ExportFormat } from '../history/export';
 import { saveTextFile } from '../platform/tauri';
@@ -75,6 +76,7 @@ export function HistoryView() {
           {rows.slice(0, 5).map((row) => (
             <div className="history-line" key={row.id}>
               <span>{formatTimestamp(row.t0Ms, '.')}</span>
+              <SourceChip origin={row.origin ?? row.source} />
               <span>{row.sourceText}</span>
               <span className="accent">→ {row.translatedText || '…'}</span>
             </div>
@@ -113,6 +115,7 @@ export function HistoryView() {
                   {matchingRows.map((row) => (
                     <div className="history-line" key={row.id}>
                       <span>{formatTimestamp(row.t0Ms, '.')}</span>
+                      <SourceChip origin={row.origin ?? row.source} />
                       <span>{row.sourceText}</span>
                       <span className="accent">→ {row.translatedText}</span>
                     </div>

@@ -125,7 +125,11 @@ public class CaptionService extends AccessibilityService {
         resize.setText("◢");
         resize.setTextSize(12);
         resize.setTextColor(0x99FFFFFF);
-        bar.addView(resize);
+        resize.setGravity(Gravity.CENTER);
+        // A generous touch target: the glyph alone is far too small to grab reliably.
+        int handleWidth = (int) (56 * density);
+        int handleHeight = (int) (36 * density);
+        bar.addView(resize, new LinearLayout.LayoutParams(handleWidth, handleHeight));
         box.addView(bar);
 
         overlaySource = new TextView(this);

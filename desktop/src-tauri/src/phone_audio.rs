@@ -1,0 +1,108 @@
+//! Phone audio over USB (adb).
+//!
+//! Android apps like Brave/Chrome set `FLAG_NO_SYSTEM_CAPTURE`, so MediaProjection (the
+//! companion app's path) can never hear them. The one OSS route that bypasses that policy is
+//! `REMOTE_SUBMIX` run with shell privileges - exactly what scrcpy does for
+//! `--audio-source=output`. We reuse scrcpy: it plays the phone's whole output on this Mac
+//! (muting the phone speaker while it runs), and the normal system-audio session captions it.
+
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::sync::Mutex;
+
+use tauri::State;
+
+/// The scrcpy child this app spawned, if any.
+#[derive(Default)]
+pub struct PhoneAudio(pub Mutex<Option<Child>>);
+
+fn find_binary(name: &str) -> Option<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Some(path) = std::env::var_os("PATH") {
+        candidates.extend(std::env::split_paths(&path));
+    }
+    // A GUI-launched app inherits a minimal PATH, so look in the usual install dirs too.
+    for dir in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"] {
+        candidates.push(PathBuf::from(dir));
+    }
+    for dir in candidates {
+        let plain = dir.join(name);
+        if plain.is_file() {
+            return Some(plain);
+        }
+        if cfg!(windows) {
+            let exe = dir.join(format!("{name}.exe"));
+            if exe.is_file() {
+                return Some(exe);
+            }
+        }
+    }
+    None
+}
+
+fn running(child: &mut Option<Child>) -> bool {
+    match child {
+        Some(process) => matches!(process.try_wait(), Ok(None)),
+        None => false,
+    }
+}
+
+/// Starts scrcpy in audio-only mode; the phone's audio then plays on this Mac.
+#[tauri::command]
+pub fn start_phone_audio(state: State<'_, PhoneAudio>) -> Result<String, String> {
+    let scrcpy = find_binary("scrcpy")
+        .ok_or_else(|| "Chưa cài scrcpy trên máy này (brew install scrcpy).".to_string())?;
+    let adb = find_binary("adb")
+        .ok_or_else(|| "Chưa có adb trên máy này (brew install android-platform-tools).".to_string())?;
+    let mut guard = state.0.lock().map_err(|e| e.to_string())?;
+    if running(&mut guard) {
+        return Ok("running".to_string());
+    }
+    // scrcpy shells out to adb, so make sure it can find it even from a GUI launch.
+    let adb_dir = adb.parent().map(|p| p.display().to_string()).unwrap_or_default();
+    let path = match std::env::var("PATH") {
+        Ok(existing) if !existing.is_empty() => format!("{adb_dir}:{existing}"),
+        _ => adb_dir,
+    };
+    let child = Command::new(&scrcpy)
+        .args(["--no-video", "--audio-source=output"])
+        .env("PATH", path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("Không chạy được scrcpy: {e}"))?;
+    *guard = Some(child);
+    Ok("started".to_string())
+}
+
+#[tauri::command]
+pub fn stop_phone_audio(state: State<'_, PhoneAudio>) -> Result<(), String> {
+    let mut guard = state.0.lock().map_err(|e| e.to_string())?;
+    if let Some(mut child) = guard.take() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn phone_audio_running(state: State<'_, PhoneAudio>) -> bool {
+    match state.0.lock() {
+        Ok(mut guard) => running(&mut guard),
+        Err(_) => false,
+    }
+}
+
+/// Kills the scrcpy child on app exit so the phone speaker comes back.
+pub fn stop_on_exit(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    if let Some(state) = app.try_state::<PhoneAudio>() {
+        if let Ok(mut guard) = state.0.lock() {
+            if let Some(mut child) = guard.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+}

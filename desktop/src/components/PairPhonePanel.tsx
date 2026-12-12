@@ -1,21 +1,66 @@
 import { useEffect, useState } from 'react';
 
-import { invokeSafe } from '../platform/tauri';
+import { invokeSafe, isTauri } from '../platform/tauri';
 import { useAppStore } from '../store/useAppStore';
 import { PairingQr } from './PairingQr';
 
 /**
  * Phone pairing content shared by the Live view popover and Settings: an opt-in LAN
  * toggle plus the QR the phone's camera turns into a `duosub://pair` deep link.
+ * Also hosts the USB audio route for apps that refuse MediaProjection capture.
  */
 export function PairPhonePanel() {
   const settings = useAppStore((s) => s.settings);
   const setPairingLan = useAppStore((s) => s.setPairingLan);
   const [lanIp, setLanIp] = useState<string | null>(null);
+  const [phoneAudio, setPhoneAudio] = useState(false);
+  const [phoneAudioBusy, setPhoneAudioBusy] = useState(false);
+  const [phoneAudioError, setPhoneAudioError] = useState('');
 
   useEffect(() => {
     void invokeSafe<string | null>('lan_ip').then((ip) => setLanIp(ip));
   }, []);
+
+  useEffect(() => {
+    void invokeSafe<boolean>('phone_audio_running').then((running) => setPhoneAudio(Boolean(running)));
+  }, []);
+
+  // scrcpy can stop on its own (unplugged cable, adb died): reflect that instead of lying.
+  useEffect(() => {
+    if (!phoneAudio) return;
+    const timer = setInterval(() => {
+      void invokeSafe<boolean>('phone_audio_running').then((running) => {
+        if (!running) setPhoneAudio(false);
+      });
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [phoneAudio]);
+
+  async function togglePhoneAudio() {
+    setPhoneAudioBusy(true);
+    setPhoneAudioError('');
+    try {
+      if (phoneAudio) {
+        await invokeSafe('stop_phone_audio');
+        setPhoneAudio(false);
+        return;
+      }
+      if (!useAppStore.getState().sessionActive) {
+        // The audio is captioned by the normal system-audio session.
+        await useAppStore.getState().start();
+      }
+      const result = await invokeSafe<string>('start_phone_audio');
+      if (result === 'started' || result === 'running') {
+        setPhoneAudio(true);
+      } else {
+        setPhoneAudioError(
+          'Không bật được. Cần cài scrcpy (brew install scrcpy), adb và bật USB debugging trên điện thoại.',
+        );
+      }
+    } finally {
+      setPhoneAudioBusy(false);
+    }
+  }
 
   const port = (() => {
     try {
@@ -54,6 +99,21 @@ export function PairPhonePanel() {
           Hoặc dùng cáp USB: chạy <code>adb reverse tcp:4499 tcp:4499</code> và đặt Bridge URL trên
           điện thoại là <code>http://127.0.0.1:4499</code>.
         </p>
+      )}
+
+      {isTauri() && (
+        <div className="pair-usb-audio">
+          <button type="button" onClick={() => void togglePhoneAudio()} disabled={phoneAudioBusy}>
+            {phoneAudio
+              ? 'Dừng âm thanh điện thoại qua USB'
+              : 'Lấy âm thanh điện thoại qua USB (adb)'}
+          </button>
+          <small className="muted">
+            Dành cho app chặn ghi âm thanh (Brave, Chrome…): phát toàn bộ âm thanh điện thoại trên
+            Mac qua adb + scrcpy. Loa điện thoại sẽ tắt trong lúc lấy. Cần USB debugging.
+          </small>
+          {phoneAudioError !== '' && <div className="alert info">{phoneAudioError}</div>}
+        </div>
       )}
     </div>
   );

@@ -213,6 +213,7 @@ button.source-pill:hover { color: var(--text); border-color: var(--muted); }
 .pair-toggle { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 4px 0; cursor: pointer; }
 .pair-toggle input { accent-color: var(--accent); }
 .pair-phone-panel small.muted { display: block; margin: 2px 0 6px; }
+.pair-usb-audio { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 8px; display: grid; gap: 4px; justify-items: start; }
 .source-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .4; }
 .source-pill.on .source-dot { opacity: 1; background: var(--accent); }
 

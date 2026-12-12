@@ -1,11 +1,12 @@
 mod bridge;
 mod commands;
 mod hotkeys;
+mod phone_audio;
 mod platform;
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::Emitter;
+use tauri::{Emitter, Manager};
 use tauri_plugin_global_shortcut::ShortcutState;
 
 pub fn run() {
@@ -42,6 +43,7 @@ pub fn run() {
         .plugin(shortcut_plugin)
         .setup(|app| {
             let handle = app.handle().clone();
+            app.manage(phone_audio::PhoneAudio::default());
 
             let show_item = MenuItem::with_id(app, "show", "Cài đặt", true, None::<&str>)?;
             let start_item = MenuItem::with_id(app, "start_stop", "Bật / tắt phụ đề", true, None::<&str>)?;
@@ -109,15 +111,19 @@ pub fn run() {
             bridge::restart_bridge,
             commands::bridge_request,
             commands::http_text,
+            phone_audio::start_phone_audio,
+            phone_audio::stop_phone_audio,
+            phone_audio::phone_audio_running,
         ])
         .build(tauri::generate_context!())
         .expect("error while building DuoSub Desktop");
 
     // Handle quit from every path (tray Quit, Cmd+Q, dock Quit, OS logout). Stop the bridge
     // session BEFORE the process ends so no microphone/system capture survives the app.
-    app.run(|_app, event| {
+    app.run(|app, event| {
         if let tauri::RunEvent::ExitRequested { .. } = event {
             bridge::stop_session_before_exit();
+            phone_audio::stop_on_exit(app);
         }
     });
 }

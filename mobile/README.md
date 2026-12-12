@@ -22,6 +22,29 @@ mobile/build.sh install
 No Gradle: the script drives `aapt2`, `javac`, `d8`, `zipalign` and `apksigner` from the
 Android SDK directly (see `build.sh`).
 
+## Distribution
+
+There is no Play Store listing. The companion is distributed as a sideloaded APK:
+
+1. Build with `mobile/build.sh` (artifact: `mobile/build/duosub-mobile.apk`).
+2. `adb install -r mobile/build/duosub-mobile.apk` over USB, or copy the APK to the phone
+   and allow "Install unknown apps" for the file manager.
+3. Enable the accessibility service and `adb reverse tcp:4499 tcp:4499` (USB) or set the
+   bridge LAN URL (Wi-Fi).
+
+`build.sh` signs with the local debug keystore, which is fine for development and direct
+installs (updates keep app data because the signature is stable). A public build should be
+signed with a private release keystore and attached to a GitHub release as an APK asset:
+
+```bash
+apksigner sign --ks ~/.duosub/mobile-release.keystore --out DuoSub-Mobile-<version>.apk mobile/build/app-aligned.apk
+gh release create mobile-v<version> DuoSub-Mobile-<version>.apk --title "DuoSub Mobile <version>"
+```
+
+Requirements: Android 8+ (minSdk 26), the Accessibility permission for caption text, and
+network reachability to the bridge. Uninstalling it loses its settings; `adb install -r`
+keeps them.
+
 ## Enable the service (one time)
 
 Either open the app and tap **Mở Accessibility settings**, or from a computer with adb:

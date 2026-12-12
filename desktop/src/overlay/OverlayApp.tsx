@@ -6,10 +6,30 @@ interface OverlayCaption {
     translatedText: string;
     sourceText: string;
     final: boolean;
+    source?: string;
+    origin?: string;
   }>;
   visible: boolean;
   showSource: boolean;
   fontSize: number;
+}
+
+/** Short chip label for where the caption came from. */
+function originLabel(origin: string | undefined): string {
+  switch (origin) {
+    case 'phone':
+      return 'Phone';
+    case 'microphone':
+      return 'Mic';
+    case 'system':
+      return 'System';
+    case 'extension':
+      return 'Extension';
+    case 'cloud':
+      return 'Cloud';
+    default:
+      return origin ?? '';
+  }
 }
 
 const EMPTY: OverlayCaption = { rows: [], visible: false, showSource: true, fontSize: 18 };
@@ -69,6 +89,9 @@ export function OverlayApp() {
       style={{ fontSize: caption.fontSize }}
     >
       <button className="overlay-hide" onMouseDown={(e) => e.stopPropagation()} onClick={hide} title="Ẩn phụ đề (hiện lại: ⌥⇧O hoặc click tray)">×</button>
+      {hasCaption && originLabel(latest.origin ?? latest.source) !== '' && (
+        <span className="overlay-origin">{originLabel(latest.origin ?? latest.source)}</span>
+      )}
       <div className="overlay-grip" title="Kéo để di chuyển">⠿</div>
       {hasCaption ? (
         <>

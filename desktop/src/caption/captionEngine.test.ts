@@ -52,6 +52,12 @@ describe('caption engine', () => {
     expect(rows[0].vocabularyApplied).toBe(true);
   });
 
+  it('keeps the origin of an externally ingested caption on its row', () => {
+    const rows = applySegment([], segment({ text: 'xin chào', source: 'phone', origin: 'phone' }), 1);
+    expect(rows[0].origin).toBe('phone');
+    expect(rows[0].source).toBe('phone');
+  });
+
   it('caps the ring and returns only the newest rows for display', () => {
     let rows: readonly CaptionRow[] = [];
     for (let i = 0; i < 85; i += 1) rows = applySegment(rows, segment({ segment_id: i }), i);

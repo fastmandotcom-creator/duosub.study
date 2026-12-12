@@ -157,6 +157,11 @@ export interface SegmentPayload {
   final: boolean;
   speaker?: number;
   source: 'microphone' | 'system' | 'file' | string;
+  /**
+   * Where the caption entered the hub when that differs from `source` (`phone`, `extension`,
+   * `cloud`). Absent for local capture, where `source` already names the origin.
+   */
+  origin?: string;
   confidence?: number;
   language: string;
   t0_ms: number;
@@ -224,6 +229,8 @@ function parseSegment(v: Record<string, unknown>): SegmentPayload | null {
   };
   const speaker = asNumber(v.speaker);
   if (speaker !== null) result.speaker = speaker;
+  const origin = asString(v.origin);
+  if (origin !== null) result.origin = origin;
   const confidence = asNumber(v.confidence);
   if (confidence !== null) result.confidence = confidence;
   return result;

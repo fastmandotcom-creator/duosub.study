@@ -787,6 +787,7 @@ fn ingest_event(body: &IngestRequest, segment_id: u64, ts: u64) -> BridgeEvent {
             is_final: body.is_final,
             speaker: None,
             source: ingest_source(&body.source),
+            origin: Some(ingest_source(&body.source).to_owned()),
             confidence: None,
             language,
             t0_ms: 0,
@@ -1019,6 +1020,7 @@ mod tests {
             EventBody::Segment(payload) => {
                 assert_eq!(payload.text, "xin chào các bạn");
                 assert_eq!(payload.source, "phone");
+                assert_eq!(payload.origin.as_deref(), Some("phone"));
                 assert_eq!(payload.language, "auto");
                 assert_eq!(payload.session_id, "phone");
                 assert_eq!(payload.segment_id, 42);

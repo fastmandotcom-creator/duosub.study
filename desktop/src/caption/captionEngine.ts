@@ -12,6 +12,8 @@ export interface CaptionRow {
   translationState: TranslationState;
   final: boolean;
   source: string;
+  /** External producer origin (`phone`, `extension`…); absent for local capture. */
+  origin?: string;
   language: string;
   speaker?: number;
   t0Ms: number;
@@ -52,6 +54,7 @@ export function applySegment(
     translationState: index === -1 || sourceChanged ? 'pending' : (rows[index].translationState ?? 'none'),
     final: segment.final,
     source: segment.source,
+    origin: segment.origin,
     language: segment.language,
     t0Ms: segment.t0_ms,
     t1Ms: segment.t1_ms,

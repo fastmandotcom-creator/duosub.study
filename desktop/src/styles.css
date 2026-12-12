@@ -216,6 +216,12 @@ input[type='range'] { padding: 0; accent-color: var(--accent); }
 }
 .overlay-hide:hover { background: rgba(255,255,255,.12); color: #fff; }
 .overlay-empty { color: rgba(255,255,255,.78); font-size: .76em; font-style: italic; }
+.overlay-origin {
+  position: absolute; top: 5px; left: 34px; font-size: 10px; line-height: 1.5;
+  letter-spacing: .06em; text-transform: uppercase; color: rgba(255,255,255,.68);
+  border: 1px solid rgba(255,255,255,.20); border-radius: 999px; padding: 0 7px;
+  pointer-events: none;
+}
 .overlay-line {
   font-weight: 650; text-shadow: 0 2px 8px #000;
   display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden;

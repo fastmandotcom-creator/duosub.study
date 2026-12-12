@@ -60,6 +60,10 @@ pub struct SegmentPayload {
     pub speaker: Option<u32>,
     /// Which stream produced the segment.
     pub source: &'static str,
+    /// Where the caption entered the hub when that differs from `source` (`phone`, `extension`,
+    /// `cloud`). Absent for local capture, where `source` already names the origin.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
     /// Engine confidence in `[0.0, 1.0]` when the engine reports one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub confidence: Option<f32>,
@@ -90,6 +94,7 @@ pub fn segment_payload(
             // #[non_exhaustive]: an unknown kind is an honest "other", never a dropped event.
             _ => "other",
         },
+        origin: None,
         confidence: segment.confidence,
         language: language.to_owned(),
         t0_ms: segment.start.as_millis() as u64,

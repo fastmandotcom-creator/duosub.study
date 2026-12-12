@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.media.MediaPlayer;
 import android.media.projection.MediaProjectionManager;
 import android.os.Bundle;
 import android.provider.Settings;
@@ -25,6 +26,7 @@ public class MainActivity extends Activity {
     private Button micButton;
     private Button projectionButton;
     private MicStreamer micStreamer;
+    private MediaPlayer testPlayer;
 
     private static final int MIC_PERMISSION = 7;
     private static final int PROJECTION_REQUEST = 9;
@@ -96,6 +98,11 @@ public class MainActivity extends Activity {
         projectionButton.setOnClickListener(v -> toggleProjection());
         root.addView(projectionButton);
 
+        Button testAudio = new Button(this);
+        testAudio.setText("Phát audio test");
+        testAudio.setOnClickListener(v -> playTestAudio());
+        root.addView(testAudio);
+
         status = new TextView(this);
         status.setText("Bật DuoSub Mobile trong Accessibility để bắt đầu đọc caption.");
         status.setPadding(0, (int) (16 * density), 0, 0);
@@ -128,6 +135,23 @@ public class MainActivity extends Activity {
         micButton.setText("Dừng stream micro");
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         status.setText("Đang stream micro sang Mac…");
+    }
+
+    /** Plays a pushed mp3 from the app's own files dir, to verify playback capture offline. */
+    private void playTestAudio() {
+        try {
+            if (testPlayer != null) {
+                testPlayer.release();
+            }
+            java.io.File file = new java.io.File(getExternalFilesDir(null), "test.mp3");
+            testPlayer = new MediaPlayer();
+            testPlayer.setDataSource(file.getAbsolutePath());
+            testPlayer.prepare();
+            testPlayer.start();
+            status.setText("Đang phát audio test…");
+        } catch (Exception error) {
+            status.setText("Không phát được audio test: " + error.getMessage());
+        }
     }
 
     /** MediaProjection captures what other apps play (Android 10+; apps may opt out). */
@@ -185,6 +209,10 @@ public class MainActivity extends Activity {
         if (micStreamer != null) {
             micStreamer.stop();
             micStreamer = null;
+        }
+        if (testPlayer != null) {
+            testPlayer.release();
+            testPlayer = null;
         }
         super.onDestroy();
     }

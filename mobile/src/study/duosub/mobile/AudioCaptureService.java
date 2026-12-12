@@ -126,6 +126,8 @@ public class AudioCaptureService extends Service {
         thread = new Thread(() -> {
             byte[] data = new byte[CHUNK_SAMPLES * 2 * Math.max(1, captureChannels)];
             record.startRecording();
+            int chunks = 0;
+            long peak = 0;
             while (RUNNING.get()) {
                 int read = record.read(data, 0, data.length);
                 if (read <= 0) {
@@ -134,6 +136,13 @@ public class AudioCaptureService extends Service {
                 byte[] pcm = (captureRate == SAMPLE_RATE && captureChannels == 1)
                         ? java.util.Arrays.copyOf(data, read)
                         : to16kMono(data, read, captureRate, captureChannels);
+                for (int i = 0; i + 1 < pcm.length; i += 2) {
+                    peak = Math.max(peak, Math.abs((short) ((pcm[i] & 0xFF) | (pcm[i + 1] << 8))));
+                }
+                if (++chunks % 50 == 0) {
+                    Log.i(TAG, "projection pcm peak=" + peak + " over " + chunks + " chunks");
+                    peak = 0;
+                }
                 if (pcm.length > 0) {
                     MicStreamer.postAudio(bridgeUrl, pcm, pcm.length);
                 }

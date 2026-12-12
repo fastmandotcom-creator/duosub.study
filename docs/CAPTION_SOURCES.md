@@ -79,8 +79,13 @@ streams meeting audio into an arbitrary local hub; scrcpy is a debug tool, not a
 Implemented so far: `mobile/` (built without Gradle) forwards caption text through the
 AccessibilityService, and the bridge accepts `POST /ingest/audio` (base64 mono PCM16 at 16 kHz)
 which feeds a `phone` audio source through the normal VAD + ASR pipeline. Verified end to end:
-phone microphone → USB (`adb reverse`) → Mac ASR → `/events`. MediaProjection capture (for apps
-whose audio the phone plays) is the remaining extension.
+phone microphone → USB (`adb reverse`) → Mac ASR → `/events`.
+
+MediaProjection playback capture is implemented too (foreground service + consent). Verified
+with a capturable app: captured PCM peaked at ~26000 and the Mac transcribed "The quick brown fox
+jumps over the lazy dog." Apps that opt out of playback capture (Chrome was measured at peak 0 for
+35s while playing) stay silent by Android policy; a meeting app that allows capture works the same
+way.
 
 ### Phase 3 — multi-source UI
 

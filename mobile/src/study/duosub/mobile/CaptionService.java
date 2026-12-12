@@ -121,6 +121,16 @@ public class CaptionService extends AccessibilityService {
         LinearLayout.LayoutParams dragParams =
                 new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         bar.addView(drag, dragParams);
+        TextView close = new TextView(this);
+        close.setText("×");
+        close.setTextSize(14);
+        close.setTextColor(0x99FFFFFF);
+        close.setGravity(Gravity.CENTER);
+        bar.addView(close, new LinearLayout.LayoutParams((int) (36 * density), (int) (36 * density)));
+        close.setOnClickListener(v -> {
+            if (hideOverlay != null) main.removeCallbacks(hideOverlay);
+            overlay.setVisibility(View.GONE);
+        });
         TextView resize = new TextView(this);
         resize.setText("◢");
         resize.setTextSize(12);

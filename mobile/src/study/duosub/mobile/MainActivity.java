@@ -35,6 +35,7 @@ public class MainActivity extends Activity {
 
     private static final int MIC_PERMISSION = 7;
     private static final int PROJECTION_REQUEST = 9;
+    private static final String KEY_ONBOARDED = "onboarded";
 
     private boolean accessibilityEnabled() {
         String enabled = Settings.Secure.getString(
@@ -89,13 +90,43 @@ public class MainActivity extends Activity {
         root.addView(title);
 
         TextView hint = new TextView(this);
-        hint.setText("Điện thoại đọc phụ đề đang hiển thị và gửi sang DuoSub Bridge trên máy tính.");
+        hint.setText("Điện thoại đọc phụ đề đang hiển thị và gửi sang máy tính của bạn qua DuoSub.");
         hint.setPadding(0, (int) (8 * density), 0, (int) (16 * density));
         root.addView(hint);
 
         SharedPreferences prefs = getSharedPreferences(CaptionService.PREFS, MODE_PRIVATE);
 
-        root.addView(label("Địa chỉ bridge (Bridge URL)", density));
+        // First run: the order matters (connect → accessibility → audio permissions).
+        if (!prefs.getBoolean(KEY_ONBOARDED, false)) {
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setBackgroundColor(0xFFFFF3CD);
+            int cardPad = (int) (12 * density);
+            card.setPadding(cardPad, cardPad, cardPad, cardPad);
+            TextView cardTitle = new TextView(this);
+            cardTitle.setText("Bắt đầu trong 3 bước");
+            cardTitle.setTextSize(16);
+            cardTitle.setTextColor(0xFF1F2937);
+            card.addView(cardTitle);
+            TextView steps = new TextView(this);
+            steps.setText(
+                    "1. Ghép nối với máy tính: trên Mac mở Cài đặt → Ghép nối điện thoại rồi quét QR, hoặc nhập địa chỉ.\n"
+                            + "2. Bật Accessibility cho DuoSub Mobile để đọc phụ đề trên màn hình.\n"
+                            + "3. Cấp quyền micro / ghi màn hình khi bạn muốn gửi âm thanh.");
+            steps.setTextColor(0xFF1F2937);
+            steps.setPadding(0, (int) (6 * density), 0, (int) (6 * density));
+            card.addView(steps);
+            Button understood = new Button(this);
+            understood.setText("Đã hiểu");
+            understood.setOnClickListener(v -> {
+                prefs.edit().putBoolean(KEY_ONBOARDED, true).apply();
+                card.setVisibility(View.GONE);
+            });
+            card.addView(understood);
+            root.addView(card);
+        }
+
+        root.addView(label("Địa chỉ kết nối tới máy tính (Bridge URL)", density));
         bridgeUrl = new EditText(this);
         bridgeUrl.setHint(CaptionService.DEFAULT_BRIDGE);
         bridgeUrl.setText(prefs.getString(CaptionService.KEY_BRIDGE, CaptionService.DEFAULT_BRIDGE));
@@ -151,7 +182,7 @@ public class MainActivity extends Activity {
         root.addView(save);
 
         Button testConnection = new Button(this);
-        testConnection.setText("Kiểm tra kết nối bridge");
+        testConnection.setText("Kiểm tra kết nối tới máy tính");
         testConnection.setOnClickListener(v -> testBridgeConnection(
                 prefs.getString(CaptionService.KEY_BRIDGE, CaptionService.DEFAULT_BRIDGE)));
         root.addView(testConnection);
@@ -198,11 +229,11 @@ public class MainActivity extends Activity {
                 connection.setReadTimeout(3000);
                 int code = connection.getResponseCode();
                 message = code == 200
-                        ? "Bridge hoạt động tốt: " + base
-                        : "Bridge trả lời HTTP " + code + " tại " + base;
+                        ? "Kết nối tốt tới máy tính: " + base
+                        : "Máy tính trả lời HTTP " + code + " tại " + base;
                 connection.disconnect();
             } catch (Exception error) {
-                message = "Không kết nối được bridge (" + base + "): " + error.getMessage();
+                message = "Không kết nối được tới máy tính (" + base + "): " + error.getMessage();
             }
             final String text = message;
             runOnUiThread(() -> status.setText(text));

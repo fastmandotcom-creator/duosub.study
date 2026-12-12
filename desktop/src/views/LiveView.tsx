@@ -8,6 +8,13 @@ import { formatTimestamp } from '../history/export';
 import { installHintFor } from '../bridge/install';
 import { writeTextToClipboard } from '../platform/tauri';
 
+const MODEL_LABELS: Record<string, string> = {
+  'sense-voice': 'SenseVoice',
+  'whisper-medium': 'Whisper medium',
+  'whisper-large-v3': 'Whisper large-v3',
+  'apple-speech': 'Apple Speech',
+};
+
 export function LiveView() {
   const rows = useAppStore((s) => s.rows);
   const sessionActive = useAppStore((s) => s.sessionActive);
@@ -41,6 +48,11 @@ export function LiveView() {
   const visible = rows.slice(-60);
   const permissionDenied = health?.system_audio === 'denied' && capabilities.permissionPane;
   const install = installHintFor(host);
+  // Friendly names instead of the raw bridge model ids ("sense-voice" → "SenseVoice").
+  const modelLabel =
+    health === null
+      ? t('bridgeMissing')
+      : (MODEL_LABELS[health.model_id] ?? health.model_id);
 
   return (
     <div className="view live-view">
@@ -48,7 +60,7 @@ export function LiveView() {
         <div>
           <h1>{t('tabLive')}</h1>
           <p className="muted">
-            {health?.model_id ?? t('bridgeMissing')}
+            {modelLabel}
           </p>
         </div>
         <div className="header-actions">

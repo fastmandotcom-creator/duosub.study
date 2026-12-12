@@ -151,13 +151,21 @@ public class CaptionService extends AccessibilityService {
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
         overlayParams.gravity = Gravity.BOTTOM | Gravity.START;
-        overlayParams.x = prefs.getInt(KEY_OVERLAY_X, Math.max(0, (screenWidth - overlayParams.width) / 2));
-        overlayParams.y = prefs.getInt(KEY_OVERLAY_Y, (int) (64 * density));
+        overlayParams.x = clamp(
+                prefs.getInt(KEY_OVERLAY_X, Math.max(0, (screenWidth - overlayParams.width) / 2)),
+                0, Math.max(0, screenWidth - overlayParams.width));
+        overlayParams.y = clamp(
+                prefs.getInt(KEY_OVERLAY_Y, (int) (64 * density)),
+                0, Math.max(0, getResources().getDisplayMetrics().heightPixels - (int) (160 * density)));
 
         drag.setOnTouchListener(new DragListener(false));
         resize.setOnTouchListener(new DragListener(true));
         windowManager.addView(box, overlayParams);
         overlay = box;
+    }
+
+    private static int clamp(int value, int min, int max) {
+        return Math.min(Math.max(value, min), max);
     }
 
     /** Drags the overlay (or resizes its width) and persists the result on release. */
@@ -182,18 +190,26 @@ public class CaptionService extends AccessibilityService {
                     startX = overlayParams.x;
                     startY = overlayParams.y;
                     startWidth = overlayParams.width;
+                    // Do not let the 12s auto-hide close the overlay mid-gesture.
+                    if (hideOverlay != null) main.removeCallbacks(hideOverlay);
                     return true;
                 case android.view.MotionEvent.ACTION_MOVE: {
                     int dx = (int) (event.getRawX() - downX);
                     int dy = (int) (event.getRawY() - downY);
+                    int screenWidth = getResources().getDisplayMetrics().widthPixels;
+                    int screenHeight = getResources().getDisplayMetrics().heightPixels;
                     if (resizeWidth) {
                         int min = (int) (220 * getResources().getDisplayMetrics().density);
-                        int max = getResources().getDisplayMetrics().widthPixels;
+                        int max = Math.max(min, screenWidth - overlayParams.x);
                         overlayParams.width = Math.min(Math.max(startWidth + dx, min), max);
                     } else {
-                        overlayParams.x = startX + dx;
+                        // Keep at least a grabbable part of the overlay on screen.
+                        int maxX = Math.max(0, screenWidth - overlayParams.width);
+                        int overlayHeight = overlay.getHeight() > 0 ? overlay.getHeight() : (int) (160 * getResources().getDisplayMetrics().density);
+                        int maxY = Math.max(0, screenHeight - overlayHeight);
+                        overlayParams.x = clamp(startX + dx, 0, maxX);
                         // Gravity is BOTTOM, so moving up (negative dy) means a larger offset.
-                        overlayParams.y = startY - dy;
+                        overlayParams.y = clamp(startY - dy, 0, maxY);
                     }
                     windowManager.updateViewLayout(overlay, overlayParams);
                     return true;
@@ -205,6 +221,7 @@ public class CaptionService extends AccessibilityService {
                             .putInt(KEY_OVERLAY_Y, overlayParams.y)
                             .putInt(KEY_OVERLAY_WIDTH, overlayParams.width)
                             .apply();
+                    if (hideOverlay != null) main.postDelayed(hideOverlay, OVERLAY_HIDE_MS);
                     Log.i(TAG, "overlay geometry x=" + overlayParams.x + " y=" + overlayParams.y
                             + " w=" + overlayParams.width);
                     return true;

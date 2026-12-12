@@ -71,6 +71,8 @@ public class MainActivity extends Activity {
         float density = getResources().getDisplayMetrics().density;
         int pad = (int) (18 * density);
 
+        // Small screens cut the bottom controls off without a scroll container.
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(pad, pad, pad, pad);
@@ -87,7 +89,7 @@ public class MainActivity extends Activity {
 
         SharedPreferences prefs = getSharedPreferences(CaptionService.PREFS, MODE_PRIVATE);
 
-        root.addView(label("Bridge URL", density));
+        root.addView(label("Địa chỉ bridge (Bridge URL)", density));
         bridgeUrl = new EditText(this);
         bridgeUrl.setHint(CaptionService.DEFAULT_BRIDGE);
         bridgeUrl.setText(prefs.getString(CaptionService.KEY_BRIDGE, CaptionService.DEFAULT_BRIDGE));
@@ -142,6 +144,12 @@ public class MainActivity extends Activity {
         });
         root.addView(save);
 
+        Button testConnection = new Button(this);
+        testConnection.setText("Kiểm tra kết nối bridge");
+        testConnection.setOnClickListener(v -> testBridgeConnection(
+                prefs.getString(CaptionService.KEY_BRIDGE, CaptionService.DEFAULT_BRIDGE)));
+        root.addView(testConnection);
+
         Button openAccessibility = new Button(this);
         openAccessibility.setText("Mở Accessibility settings");
         openAccessibility.setOnClickListener(v ->
@@ -167,8 +175,32 @@ public class MainActivity extends Activity {
         status.setPadding(0, (int) (16 * density), 0, 0);
         root.addView(status);
 
-        setContentView(root);
+        scroll.addView(root);
+        setContentView(scroll);
         handlePairing(getIntent());
+    }
+
+    /** GET /health off the UI thread so a first-time user can verify the bridge address. */
+    private void testBridgeConnection(String base) {
+        status.setText("Đang kiểm tra " + base + " …");
+        new Thread(() -> {
+            String message;
+            try {
+                java.net.HttpURLConnection connection = (java.net.HttpURLConnection)
+                        new java.net.URL(base.replaceAll("/+$", "") + "/health").openConnection();
+                connection.setConnectTimeout(3000);
+                connection.setReadTimeout(3000);
+                int code = connection.getResponseCode();
+                message = code == 200
+                        ? "Bridge hoạt động tốt: " + base
+                        : "Bridge trả lời HTTP " + code + " tại " + base;
+                connection.disconnect();
+            } catch (Exception error) {
+                message = "Không kết nối được bridge (" + base + "): " + error.getMessage();
+            }
+            final String text = message;
+            runOnUiThread(() -> status.setText(text));
+        }).start();
     }
 
     /** Mic PCM goes to the bridge's ASR; the Mac transcribes, the phone only captures. */

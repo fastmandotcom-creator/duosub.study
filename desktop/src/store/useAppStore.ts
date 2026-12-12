@@ -555,7 +555,6 @@ export const useAppStore = create<AppState>()(
         },
 
         setOverlayVisible: async (visible) => {
-          if (!visible) return; // TEMP-VERIFY: keep the caption window on screen for a screenshot
           set({ overlayVisible: visible });
           await invokeSafe('show_overlay', { visible });
           void emitSafe('duosub:overlay-visibility', { visible });

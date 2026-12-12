@@ -40,7 +40,9 @@ jobs:
         run: brew install cmake pkg-config
 
       - name: Stamp the release tag as the package version (health reports the tag, not 0.1.0)
-        if: runner.os == 'macOS'
+        # Only a tag carries a version; workflow_dispatch runs from a branch and must not
+        # write a branch name into Cargo.toml.
+        if: runner.os == 'macOS' && startsWith(github.ref, 'refs/tags/')
         run: |
           V="${{ github.ref_name }}"
           V="${V#v}"
@@ -54,7 +56,18 @@ jobs:
         working-directory: bridge
         env:
           DUOSUB_AUTODOWNLOAD: '1'
-        run: cargo build --release --target ${{ matrix.target }}
+        run: |
+          # sherpa-rs-sys 0.6.8 copies its dylibs with an error-swallowing helper and
+          # panics when the copy fails on the runner (hardlink across volumes or a full
+          # disk). The download still lands in ~/Library/Caches/sherpa-rs, so after the
+          # first pass we symlink those dylibs into deps/ (a symlink needs no space and
+          # works across volumes) and build again: same binaries, no copy.
+          cargo build --release --target ${{ matrix.target }} || true
+          for lib in "$HOME"/Library/Caches/sherpa-rs/${{ matrix.target }}/*/sherpa-onnx-*/lib/*.dylib; do
+            [ -e "$lib" ] || continue
+            ln -sf "$lib" "target/${{ matrix.target }}/release/deps/$(basename "$lib")"
+          done
+          cargo build --release --target ${{ matrix.target }}
 
       - name: Collect (macOS app bundle)
         if: runner.os == 'macOS'
@@ -155,6 +168,8 @@ jobs:
   publish:
     name: Publish release
     needs: build
+    # workflow_dispatch is for verifying builds; only a tag may publish.
+    if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

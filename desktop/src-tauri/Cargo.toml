@@ -35,4 +35,6 @@ panic = "abort"
 codegen-units = 1
 lto = true
 opt-level = "s"
-strip = true
+# Do not strip in the release profile: rustc 1.92 strips proc-macro dylibs into an
+# unloadable state ("mis-aligned LINKEDIT string pool") and the build fails.
+strip = false

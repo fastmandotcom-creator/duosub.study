@@ -1,12 +1,14 @@
 package study.duosub.mobile;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.provider.Settings;
-import android.view.View;
+import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -19,6 +21,10 @@ public class MainActivity extends Activity {
     private EditText packageFilter;
     private CheckBox bottomOnly;
     private TextView status;
+    private Button micButton;
+    private MicStreamer micStreamer;
+
+    private static final int MIC_PERMISSION = 7;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -78,12 +84,61 @@ public class MainActivity extends Activity {
                 startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         root.addView(openAccessibility);
 
+        micButton = new Button(this);
+        micButton.setText("Bắt đầu stream micro → Mac");
+        micButton.setOnClickListener(v -> toggleMic());
+        root.addView(micButton);
+
         status = new TextView(this);
         status.setText("Bật DuoSub Mobile trong Accessibility để bắt đầu đọc caption.");
         status.setPadding(0, (int) (16 * density), 0, 0);
         root.addView(status);
 
         setContentView(root);
+    }
+
+    /** Mic PCM goes to the bridge's ASR; the Mac transcribes, the phone only captures. */
+    private void toggleMic() {
+        if (micStreamer != null && micStreamer.isRunning()) {
+            micStreamer.stop();
+            micStreamer = null;
+            micButton.setText("Bắt đầu stream micro → Mac");
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            status.setText("Đã dừng stream micro.");
+            return;
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, MIC_PERMISSION);
+            return;
+        }
+        startMic();
+    }
+
+    private void startMic() {
+        SharedPreferences prefs = getSharedPreferences(CaptionService.PREFS, MODE_PRIVATE);
+        micStreamer = new MicStreamer(prefs.getString(CaptionService.KEY_BRIDGE, CaptionService.DEFAULT_BRIDGE));
+        micStreamer.start();
+        micButton.setText("Dừng stream micro");
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        status.setText("Đang stream micro sang Mac…");
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == MIC_PERMISSION && grantResults.length > 0
+                && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+            startMic();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (micStreamer != null) {
+            micStreamer.stop();
+            micStreamer = null;
+        }
+        super.onDestroy();
     }
 
     private TextView label(String text, float density) {

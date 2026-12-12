@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use axum::body::Body;
 use axum::extract::Query;
+use base64::Engine as _;
 use axum::extract::State;
 use axum::http::header;
 use axum::http::StatusCode;
@@ -815,6 +816,63 @@ async fn ingest(
     json_ok(json!({ "ingested": true, "seq": seq, "segment_id": segment_id }))
 }
 
+/// `POST /ingest/audio` request body: mono PCM16 little-endian, base64.
+#[derive(Debug, Clone, Deserialize)]
+struct AudioIngestRequest {
+    audio_base64: String,
+    /// Defaults to the phone rate; any other rate is rejected instead of silently pitched.
+    #[serde(default)]
+    sample_rate: u32,
+}
+
+/// PCM16 little-endian → f32 samples in `[-1.0, 1.0]`. Pure, pinned by a test.
+fn pcm16le_to_f32(bytes: &[u8]) -> Vec<f32> {
+    bytes
+        .chunks_exact(2)
+        .map(|pair| i16::from_le_bytes([pair[0], pair[1]]) as f32 / 32_768.0)
+        .collect()
+}
+
+/// `POST /ingest/audio` - feed phone PCM into the running phone audio source. The bridge keeps
+/// doing the ASR on the Mac; the phone only captures.
+async fn ingest_audio(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Query(q): Query<HealthQuery>,
+    axum::Json(body): axum::Json<AudioIngestRequest>,
+) -> Response {
+    if !authorized(&headers, q.token.as_deref(), &state.cfg.token) {
+        return unauthenticated().await;
+    }
+    let rate = if body.sample_rate == 0 {
+        crate::session::PHONE_SAMPLE_RATE
+    } else {
+        body.sample_rate
+    };
+    if rate != crate::session::PHONE_SAMPLE_RATE {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "sample_rate must be 16000 (mono PCM16)",
+        );
+    }
+    let bytes = match base64::engine::general_purpose::STANDARD.decode(body.audio_base64.trim()) {
+        Ok(bytes) => bytes,
+        Err(_) => return json_error(StatusCode::BAD_REQUEST, "audio_base64 is not valid base64"),
+    };
+    if bytes.len() < 2 || bytes.len() % 2 != 0 {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "audio_base64 must contain an even number of PCM16 bytes",
+        );
+    }
+    let samples = pcm16le_to_f32(&bytes);
+    let sample_count = samples.len();
+    match crate::session::push_phone_pcm(samples) {
+        Ok(()) => json_ok(json!({ "accepted": true, "samples": sample_count })),
+        Err(message) => json_error(StatusCode::CONFLICT, &message),
+    }
+}
+
 /// `GET /phone` - the mobile producer page (microphone → `/ingest`).
 async fn phone_page() -> Response {
     (
@@ -836,6 +894,7 @@ pub fn router(state: AppState) -> Router {
         .route("/models/select", post(models_select))
         .route("/events", get(events))
         .route("/ingest", post(ingest))
+        .route("/ingest/audio", post(ingest_audio))
         .route("/phone", get(phone_page))
         .route(
             "/permissions/open-settings",
@@ -977,6 +1036,19 @@ mod tests {
         assert_eq!(ingest_source("file"), "file");
         assert_eq!(ingest_source(""), "phone");
         assert_eq!(ingest_source("extension"), "phone");
+    }
+
+    #[test]
+    fn pcm16le_decodes_to_normalized_samples() {
+        // 0, i16::MAX, i16::MIN
+        let bytes = [0x00, 0x00, 0xFF, 0x7F, 0x00, 0x80];
+        let samples = pcm16le_to_f32(&bytes);
+        assert_eq!(samples.len(), 3);
+        assert!(samples[0].abs() < f32::EPSILON);
+        assert!((samples[1] - 1.0).abs() < 0.001);
+        assert!((samples[2] + 1.0).abs() < f32::EPSILON);
+        // A dangling odd byte is ignored, never misread.
+        assert_eq!(pcm16le_to_f32(&[0x00, 0x00, 0x7F]).len(), 1);
     }
 
     #[test]

@@ -76,6 +76,12 @@ A small Android app owned by this project:
 Why our own app instead of gluing OSS tools: no existing OSS reliably extracts caption text or
 streams meeting audio into an arbitrary local hub; scrcpy is a debug tool, not a product transport.
 
+Implemented so far: `mobile/` (built without Gradle) forwards caption text through the
+AccessibilityService, and the bridge accepts `POST /ingest/audio` (base64 mono PCM16 at 16 kHz)
+which feeds a `phone` audio source through the normal VAD + ASR pipeline. Verified end to end:
+phone microphone → USB (`adb reverse`) → Mac ASR → `/events`. MediaProjection capture (for apps
+whose audio the phone plays) is the remaining extension.
+
 ### Phase 3 — multi-source UI
 
 - Contract gains an optional `origin` (`system`, `mic`, `phone`, `extension`, `cloud`) and `label`.

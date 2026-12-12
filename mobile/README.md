@@ -48,6 +48,24 @@ Requirements: Android 8+ (minSdk 26), the Accessibility permission for caption t
 network reachability to the bridge. Uninstalling it loses its settings; `adb install -r`
 keeps them.
 
+### Release signing setup (one time, then tag)
+
+The release keystore is a long-lived credential: keep a backup, losing it means you can never
+update the app with the same identity.
+
+```bash
+KEYSTORE=~/.duosub/mobile-release.keystore
+keytool -genkeypair -keystore "$KEYSTORE" -alias duosub -keyalg RSA -keysize 2048 -validity 10000
+REPO=fastmandotcom-creator/duosub.study
+base64 -i "$KEYSTORE" | gh secret set MOBILE_KEYSTORE_BASE64 --repo "$REPO"
+gh secret set MOBILE_KEYSTORE_PASSWORD --repo "$REPO"
+gh secret set MOBILE_KEY_ALIAS --body duosub --repo "$REPO"
+gh secret set MOBILE_KEY_PASSWORD --repo "$REPO"
+```
+
+Then publish: `git tag -a mobile-v0.1.0 -m "DuoSub Mobile 0.1.0" && git push origin mobile-v0.1.0`.
+`mobile-release.yml` signs the APK and attaches it to the GitHub release.
+
 ## Enable the service (one time)
 
 Either open the app and tap **Mở Accessibility settings**, or from a computer with adb:

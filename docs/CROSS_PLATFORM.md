@@ -14,6 +14,17 @@ Generated from the code in this repository, not from a roadmap slide.
 | Signed release artifact | ✅ Developer ID + notarize | ✅ Authenticode (`scripts/sign-windows.ps1`, CI-gated) | ✅ GPG/debsigs (`scripts/sign-linux.sh`, CI-gated) |
 | Bundle targets | `app`, `dmg` | `msi`, `nsis` | `deb`, `appimage` |
 
+## Runtime validation
+
+Builds and CI artifacts exist for all three hosts; runtime is only proven where hardware was
+available.
+
+| Host | Build | Runtime |
+| --- | --- | --- |
+| macOS (arm64) | ✅ | ✅ validated on the development Mac (bridge, desktop, Android companion as a source) |
+| Windows (x64) | ✅ CI artifact | ⏳ pending real Windows hardware |
+| Linux (x64) | ✅ CI artifact | ⏳ pending real Linux hardware |
+
 ## What was made OS-neutral
 
 - `desktop/src/platform/os.ts` — capability table (no `isMac()` sprinkled in views).

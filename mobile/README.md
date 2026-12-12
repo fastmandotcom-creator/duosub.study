@@ -33,7 +33,10 @@ There is no Play Store listing. The companion is distributed as a sideloaded APK
    bridge LAN URL (Wi-Fi).
 
 `build.sh` signs with the local debug keystore, which is fine for development and direct
-installs (updates keep app data because the signature is stable). A public build should be
+installs (updates keep app data because the signature is stable). The CI artifact
+(`mobile-ci.yml`) is signed with a fresh debug key on every run, so it cannot update an
+existing install: uninstall first (`adb uninstall study.duosub.mobile`) or use the release
+keystore below. A public build should be
 signed with a private release keystore and attached to a GitHub release as an APK asset:
 
 ```bash

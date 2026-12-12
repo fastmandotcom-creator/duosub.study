@@ -93,6 +93,13 @@ jumps over the lazy dog." Apps that opt out of playback capture (Chrome was meas
 35s while playing) stay silent by Android policy; a meeting app that allows capture works the same
 way.
 
+Some apps go further and set `FLAG_NO_SYSTEM_CAPTURE` (Brave does): MediaProjection can never
+hear them. The only open-source bypass is `REMOTE_SUBMIX` with shell privileges, which is what
+scrcpy does for `--audio-source=output`. The pairing panel can spawn
+`scrcpy --no-video --audio-source=output`: the phone's whole output plays on the Mac (the phone
+speaker is muted while it runs) and the normal system-audio session captions it. Verified:
+scrcpy recorded Brave's YouTube audio at max -10.7 dB while MediaProjection captured silence.
+
 ### Phase 3 — multi-source UI
 
 - Contract gains an optional `origin` (`system`, `mic`, `phone`, `extension`, `cloud`) and `label`.

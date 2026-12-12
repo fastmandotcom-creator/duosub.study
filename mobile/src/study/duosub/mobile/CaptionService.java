@@ -363,13 +363,15 @@ public class CaptionService extends AccessibilityService {
 
         boolean bottomOnly = prefs.getBoolean(KEY_BOTTOM_ONLY, true);
         StringBuilder text = new StringBuilder();
-        for (CharSequence part : event.getText()) {
-            append(text, part);
-        }
         Rect textBounds = new Rect();
         AccessibilityNodeInfo source = event.getSource();
         if (source != null) {
-            collect(source, text, 0, textBounds);
+            collect(source, text, 0, textBounds, false);
+        } else {
+            // No node to inspect: keep the raw text, the position and length filters still apply.
+            for (CharSequence part : event.getText()) {
+                append(text, part);
+            }
         }
 
         String caption = text.toString().trim().replaceAll("\\s+", " ");
@@ -395,21 +397,58 @@ public class CaptionService extends AccessibilityService {
         return false;
     }
 
-    private void collect(AccessibilityNodeInfo node, StringBuilder text, int depth, Rect bounds) {
+    /**
+     * Captions are plain leaf text, outside scrollable lists and not interactive. Everything
+     * else (buttons, tabs, fields, comments and descriptions inside lists) is app chrome:
+     * that is exactly the junk YouTube used to flood the pipeline with.
+     */
+    private void collect(
+            AccessibilityNodeInfo node, StringBuilder text, int depth, Rect bounds, boolean inScrollable) {
         if (node == null || depth > 6) {
             return;
         }
-        int before = text.length();
-        append(text, node.getText());
-        append(text, node.getContentDescription());
-        if (text.length() > before) {
-            Rect nodeBounds = new Rect();
-            node.getBoundsInScreen(nodeBounds);
-            bounds.union(nodeBounds);
+        boolean scrollable = inScrollable || node.isScrollable();
+        boolean interactive = node.isClickable() || node.isEditable() || node.isCheckable()
+                || node.isPassword();
+        if (interactive) {
+            // A button/card brings its label and its children with it (ads, tabs, list rows):
+            // nothing inside is a caption.
+            return;
+        }
+        boolean leaf = node.getChildCount() == 0;
+        if (!scrollable && leaf) {
+            CharSequence value = node.getText();
+            if (value == null || value.length() == 0) {
+                // Icons expose their meaning as contentDescription; captions use text.
+                value = node.getContentDescription();
+            }
+            if (looksLikeCaption(value)) {
+                int before = text.length();
+                append(text, value);
+                if (text.length() > before) {
+                    Rect nodeBounds = new Rect();
+                    node.getBoundsInScreen(nodeBounds);
+                    bounds.union(nodeBounds);
+                }
+            }
         }
         for (int i = 0; i < node.getChildCount(); i++) {
-            collect(node.getChild(i), text, depth + 1, bounds);
+            collect(node.getChild(i), text, depth + 1, bounds, scrollable);
         }
+    }
+
+    /** At least two letters: rejects counters, timestamps and icon glyphs. */
+    private static boolean looksLikeCaption(CharSequence value) {
+        if (value == null) {
+            return false;
+        }
+        int letters = 0;
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isLetter(value.charAt(i))) {
+                letters++;
+            }
+        }
+        return letters >= 2 && value.length() <= 500;
     }
 
     private static void append(StringBuilder text, CharSequence part) {

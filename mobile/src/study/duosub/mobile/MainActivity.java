@@ -36,6 +36,12 @@ public class MainActivity extends Activity {
     private static final int MIC_PERMISSION = 7;
     private static final int PROJECTION_REQUEST = 9;
 
+    private boolean accessibilityEnabled() {
+        String enabled = Settings.Secure.getString(
+                getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        return enabled != null && enabled.contains(getPackageName() + "/" + CaptionService.class.getName());
+    }
+
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
@@ -285,6 +291,10 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         syncProjectionButton();
+        // Coming back from the Accessibility settings: say plainly whether the service is on.
+        if (status != null && !accessibilityEnabled()) {
+            status.setText("Accessibility CHƯA bật cho DuoSub Mobile — bấm “Mở Accessibility settings”.");
+        }
     }
 
     @Override

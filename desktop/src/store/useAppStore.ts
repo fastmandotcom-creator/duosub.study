@@ -126,7 +126,7 @@ export const DEFAULT_SETTINGS: Settings = {
   pairingLan: false,
 };
 
-const APP_VERSION = '1.3.3';
+const APP_VERSION = '1.3.4';
 const STREAM_KEY = 'duosub.desktop.v1';
 
 /** Before the native shell answers, the UA is the only host hint available. */
@@ -421,9 +421,11 @@ export const useAppStore = create<AppState>()(
               set({ warnings: [translate(state.settings.locale, 'familyAutoRouted')] });
             }
 
-            // Default = system audio only. The microphone is never included unless the user opts
-            // in. An empty sources list means "everything available" on the bridge, so pin it.
-            const requestedSources: string[] = ['system'];
+            // Default = system audio. The microphone is never included unless the user opts
+            // in. The phone is always attached so its MediaProjection audio is accepted
+            // whenever it connects (an idle phone stream costs nothing). An empty sources
+            // list means "everything available" on the bridge, so pin it explicitly.
+            const requestedSources: string[] = ['system', 'phone'];
             if (state.settings.includeMicrophone) requestedSources.push('microphone');
             let result: StartResult;
             try {
@@ -455,6 +457,8 @@ export const useAppStore = create<AppState>()(
               sessionId: result.sessionId,
               sessionActive: true,
               lastSeq: 0,
+              // The phone pill tracks activity in THIS session, not forever.
+              lastPhoneAt: 0,
               warnings: [
                 ...get().warnings,
                 ...result.warnings.map((code) => mapWarning(code, state.settings.locale)),

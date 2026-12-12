@@ -26,6 +26,9 @@ cp "$SRC_BIN" "$SIDECAR"
 # The sidecar must find the dylibs we ship in Contents/Resources via the
 # DYLD_FALLBACK_LIBRARY_PATH the desktop sets at spawn time.
 install_name_tool -add_rpath @loader_path "$SIDECAR" 2>/dev/null || true
+# The bridge links Swift ASR libs; the macOS Swift runtime lives in /usr/lib/swift and is not
+# on @loader_path. Without this rpath the bundled sidecar dies with "Library not loaded".
+install_name_tool -add_rpath /usr/lib/swift "$SIDECAR" 2>/dev/null || true
 
 for name in libonnxruntime.1.17.1.dylib libsherpa-onnx-c-api.dylib; do
   src="$(dirname "$SRC_BIN")/$name"

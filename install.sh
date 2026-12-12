@@ -5,8 +5,10 @@
 #
 # What it does (no prompts, no account, no token):
 #   1. Downloads the prebuilt bridge for your OS/arch from GitHub Releases into ~/.duosub.
-#   2. Registers it to auto-start at login (macOS LaunchAgent).
-#   3. Starts it and waits until http://127.0.0.1:4499/health answers.
+#   2. macOS: installs DuoSub Bridge.app and stops there - DuoSub Desktop bundles and
+#      supervises the bridge. Set DUOSUB_HEADLESS=1 to register the login LaunchAgent
+#      instead (extension-only / no-desktop setups) and wait for /health.
+#   3. Headless only: starts it and waits until http://127.0.0.1:4499/health answers.
 #
 # Uninstall:  bash <(curl -fsSL https://duosub.study/install.sh) --uninstall
 # Status:      bash <(curl -fsSL https://duosub.study/install.sh) --status
@@ -119,7 +121,14 @@ if codesign -dv "$APP_DIR/$APP_NAME" 2>&1 | grep -q "Signature=adhoc"; then
   die "This build is ad-hoc signed. macOS will forget Screen Recording on the next update. Install a release signed with the stable DuoSub identity."
 fi
 
-# --- 3. Auto-start at login -------------------------------------------------
+# --- 3. Auto-start at login (headless only) ---------------------------------
+# DuoSub Desktop now ships the bridge as a sidecar and owns its lifetime, so a
+# login agent would only create a second, hidden instance. Opt in explicitly.
+if [ "$os" = "Darwin" ] && [ "${DUOSUB_HEADLESS:-0}" != "1" ]; then
+  say "Installed. Open DuoSub Desktop to start the bridge (one app, one toggle)."
+  say "For a headless bridge (Chrome extension only), rerun with: DUOSUB_HEADLESS=1 bash install.sh"
+  exit 0
+fi
 if [ "$os" = "Darwin" ]; then
   mkdir -p "$HOME/Library/LaunchAgents" "$LOG_DIR"
   cat > "$PLIST" <<EOF

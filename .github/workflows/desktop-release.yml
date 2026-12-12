@@ -84,7 +84,17 @@ jobs:
         env:
           DUOSUB_SIGN_IDENTITY: ${{ secrets.DUOSUB_SIGN_IDENTITY }}
           DUOSUB_NOTARY_PROFILE: ${{ secrets.DUOSUB_NOTARY_PROFILE }}
-        run: bash scripts/build-desktop.sh
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # One app: embed the published bridge (binary + ASR dylibs) in DuoSub Desktop.app.
+          TAG="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 30 --json tagName \
+            --jq '[.[] | select(.tagName | startswith("v"))][0].tagName')"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern 'DuoSub-Bridge-arm64.dmg' --dir "$RUNNER_TEMP/bridge"
+          hdiutil attach "$RUNNER_TEMP/bridge/DuoSub-Bridge-arm64.dmg" -nobrowse -quiet
+          export DUOSUB_BRIDGE_APP="$(ls -d /Volumes/DuoSub\ Bridge*/DuoSub\ Bridge.app | head -1)"
+          bash scripts/build-desktop.sh
+          hdiutil detach "$(echo "$DUOSUB_BRIDGE_APP" | cut -d/ -f1-3)" -quiet || true
 
       - name: Build Windows MSI + NSIS
         if: matrix.target == 'windows'
@@ -114,6 +124,8 @@ jobs:
         run: bash scripts/sign-linux.sh
 
       - name: Publish release assets
+        # workflow_dispatch is for verifying builds; only a tag may publish.
+        if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true

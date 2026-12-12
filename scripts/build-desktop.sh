@@ -12,6 +12,8 @@ npm run build
 case "$(uname -s)" in
   Darwin)
     echo "==> 2/2 Tauri bundle (macOS: app + dmg)"
+    # One app: the bridge binary and its ASR dylibs ride inside DuoSub Desktop.app.
+    bash "$ROOT/scripts/stage-bridge-sidecar.sh"
     (cd desktop && npm run tauri build)
     if [ -n "${DUOSUB_SIGN_IDENTITY:-}" ]; then
       APP="$(find desktop/src-tauri/target/release/bundle/macos -maxdepth 1 -name 'DuoSub Desktop.app' -print -quit)"

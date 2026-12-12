@@ -1,7 +1,8 @@
+use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Mutex, OnceLock};
 
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 use crate::platform;
 
@@ -14,7 +15,8 @@ fn owned_bridge() -> &'static Mutex<Option<Child>> {
 }
 
 fn bridge_url() -> String {
-    std::env::var("DUOSUB_BRIDGE_URL").unwrap_or_else(|_| "http://127.0.0.1:4499".to_owned())
+    std::env::var("DUOSUB_BRIDGE_URL")
+        .unwrap_or_else(|_| "http://127.0.0.1:4499".to_owned())
 }
 
 /// Any HTTP answer (even 401 with auth on) proves a bridge already owns the port.
@@ -26,6 +28,13 @@ fn bridge_is_listening() -> bool {
         .ok()
         .and_then(|client| client.get(&url).send().ok())
         .is_some()
+}
+
+/// The bridge bundled next to the desktop executable by Tauri (`externalBin`).
+fn bundled_sidecar() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let candidate = exe.parent()?.join("duosub-bridge");
+    candidate.is_file().then_some(candidate)
 }
 
 fn stop_owned_bridge() {
@@ -55,7 +64,7 @@ pub fn stop_session_before_exit() {
 }
 
 /// Start the bridge for this app: reuse one that is already listening, otherwise spawn the
-/// bundled/local binary and remember it so it dies with the app.
+/// bundled sidecar (or a local install) and remember it so it dies with the app.
 #[tauri::command]
 pub fn start_bridge(app: AppHandle) -> Result<String, String> {
     let mut owned = owned_bridge().lock().unwrap();
@@ -68,24 +77,34 @@ pub fn start_bridge(app: AppHandle) -> Result<String, String> {
     if bridge_is_listening() {
         return Ok("attached to an already running bridge".to_owned());
     }
-    for path in platform::bridge_candidates(&app) {
+
+    let sidecar = bundled_sidecar();
+    let mut candidates: Vec<PathBuf> = sidecar.iter().cloned().collect();
+    candidates.extend(platform::bridge_candidates(&app));
+
+    for path in candidates {
         if !path.is_file() {
             continue;
         }
-        let child = Command::new(&path)
-            // The bridge exits by itself if this app disappears without a graceful quit
-            // (crash, force kill), so it can never linger as a hidden background process.
+        let mut command = Command::new(&path);
+        // The bridge exits by itself if this app disappears without a graceful quit
+        // (crash, force kill), so it can never linger as a hidden background process.
+        command
             .env("DUOSUB_PARENT_PID", std::process::id().to_string())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(Stdio::null());
+        if sidecar.as_deref() == Some(path.as_path()) {
+            // ASR dylibs ship as bundle resources next to the sidecar.
+            if let Ok(resources) = app.path().resource_dir() {
+                command.env("DYLD_FALLBACK_LIBRARY_PATH", resources);
+            }
+        }
+        let child = command
             .spawn()
             .map_err(|error| format!("cannot start {}: {error}", path.display()))?;
         *owned = Some(child);
         return Ok(format!("started bridge at {}", path.display()));
     }
-    Err(
-        "Không tìm thấy file thực thi bridge. Cài bằng install.sh hoặc đặt DUOSUB_BRIDGE_BINARY."
-            .into(),
-    )
+    Err("Không tìm thấy file thực thi bridge. Cài bằng install.sh hoặc đặt DUOSUB_BRIDGE_BINARY.".into())
 }

@@ -287,6 +287,24 @@ mod tests {
         assert_eq!(v["language"], "auto");
     }
 
+    /// The phone is a first-class source: companion-app audio must not look like system audio
+    /// in the transcript, and clients key on origin=phone for the phone indicator.
+    #[test]
+    fn phone_segments_map_to_source_and_origin_phone() {
+        let s = TranscriptSegment::new(
+            5,
+            "xin chào",
+            Duration::from_millis(0)..Duration::from_millis(800),
+            AudioSourceKind::Phone,
+        );
+        let payload = segment_payload("p1", &s, "vi");
+        assert_eq!(payload.source, "phone");
+        assert_eq!(payload.origin.as_deref(), Some("phone"));
+        let json = serde_json::to_value(&payload).expect("serialize");
+        assert_eq!(json["source"], "phone");
+        assert_eq!(json["origin"], "phone");
+    }
+
     /// Golden wire bytes for a capture-only PCM frame — the cloud-live producer parses these
     /// exact fields; a rename fails here first.
     #[test]

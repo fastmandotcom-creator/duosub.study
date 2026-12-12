@@ -49,16 +49,17 @@ pub fn phone_usb_device() -> Option<String> {
     parse_adb_devices(&String::from_utf8_lossy(&output.stdout))
 }
 
-/// Only `\tdevice` lines count: `unauthorized`/`offline` phones cannot stream audio.
+/// Only lines whose second token is exactly `device` count: `unauthorized`/`offline`
+/// phones cannot stream audio. Tokenised with whitespace because adb versions differ on
+/// whether the serial and the state are separated by a tab or spaces.
 fn parse_adb_devices(output: &str) -> Option<String> {
     for line in output.lines() {
-        if !line.contains("\tdevice") {
+        let mut parts = line.split_whitespace();
+        let _serial = parts.next()?;
+        if parts.next() != Some("device") {
             continue;
         }
-        if let Some(model) = line
-            .split_whitespace()
-            .find_map(|part| part.strip_prefix("model:"))
-        {
+        if let Some(model) = parts.find_map(|part| part.strip_prefix("model:")) {
             return Some(model.replace('_', " "));
         }
         return Some("điện thoại".to_string());
@@ -89,10 +90,7 @@ pub fn start_phone_audio(state: State<'_, PhoneAudio>) -> Result<String, String>
         .arg("devices")
         .output()
         .map_err(|e| format!("Không chạy được adb: {e}"))?;
-    let connected = String::from_utf8_lossy(&devices.stdout)
-        .lines()
-        .any(|line| line.ends_with("\tdevice"));
-    if !connected {
+    if parse_adb_devices(&String::from_utf8_lossy(&devices.stdout)).is_none() {
         return Err("Chưa có điện thoại nào kết nối qua adb: cắm cáp USB và bật USB debugging.".to_string());
     }
     // scrcpy shells out to adb, so make sure it can find it even from a GUI launch.
@@ -156,9 +154,33 @@ mod tests {
 
     #[test]
     fn finds_a_connected_device_by_model() {
-        let output = "List of devices attached\n\
-                      3Z01Z3369Y361201201\tdevice product:duosub model:Nokia_C32 device:x transport_id:1\n\n";
-        assert_eq!(parse_adb_devices(output).as_deref(), Some("Nokia C32"));
+        let tab = "List of devices attached\n\
+                   3Z01Z3369Y361201201\tdevice product:duosub model:Nokia_C32 device:x transport_id:1\n\n";
+        assert_eq!(parse_adb_devices(tab).as_deref(), Some("Nokia C32"));
+        // adb on this Mac separates the state with spaces, not a tab.
+        let spaces = "List of devices attached\n\
+                      3Z01Z3369Y361201201  device usb:1-1 product:duosub model:Nokia_C32 device:x transport_id:1\n\n";
+        assert_eq!(parse_adb_devices(spaces).as_deref(), Some("Nokia C32"));
+    }
+
+    #[test]
+    fn parses_live_adb_output() {
+        let Some(adb) = super::find_binary("adb") else {
+            return; // no adb on this machine
+        };
+        let Ok(output) = std::process::Command::new(adb).args(["devices", "-l"]).output() else {
+            return;
+        };
+        let text = String::from_utf8_lossy(&output.stdout);
+        let has_device = text
+            .lines()
+            .any(|line| line.split_whitespace().nth(1) == Some("device"));
+        if has_device {
+            assert!(
+                super::parse_adb_devices(&text).is_some(),
+                "a connected device must parse: {text}"
+            );
+        }
     }
 
     #[test]

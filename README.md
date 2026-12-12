@@ -16,8 +16,10 @@ golden tests in both repositories.
 to GitHub Releases. Signing is optional (secrets only needed for signed artifacts).
 
 See [`desktop/README.md`](desktop/README.md) for the app, [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
-for layer responsibilities, and [`docs/CROSS_PLATFORM.md`](docs/CROSS_PLATFORM.md) for the
-macOS / Windows / Linux port status. The bridge notes follow below.
+for layer responsibilities, [`docs/CAPTION_SOURCES.md`](docs/CAPTION_SOURCES.md) for the
+multi-source caption design (system audio, phone over USB/Wi-Fi, extension), and
+[`docs/CROSS_PLATFORM.md`](docs/CROSS_PLATFORM.md) for the macOS / Windows / Linux port status.
+The bridge notes follow below.
 
 ---
 

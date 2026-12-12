@@ -1,6 +1,9 @@
 import { useEffect, useState, type MouseEvent } from 'react';
 import { SourceChip } from '../components/SourceChip';
 import { listenSafe } from '../platform/tauri';
+import { clampGeometry, type CaptionGeometry } from './geometry';
+
+const GEOMETRY_KEY = 'duosub:caption-geometry';
 
 interface OverlayCaption {
   rows: Array<{
@@ -43,6 +46,51 @@ export function OverlayApp() {
       unlistenA();
       unlistenB();
       if (idle !== null) clearTimeout(idle);
+    };
+  }, []);
+
+  // Remember where the user put the caption window (and how big), across launches.
+  useEffect(() => {
+    if (!('__TAURI_INTERNALS__' in window)) return;
+    let disposed = false;
+    const unlisten: Array<() => void> = [];
+    void (async () => {
+      const { getCurrentWindow, LogicalPosition, LogicalSize } = await import('@tauri-apps/api/window');
+      const win = getCurrentWindow();
+      if (disposed) return;
+      const saved = localStorage.getItem(GEOMETRY_KEY);
+      if (saved !== null) {
+        try {
+          const geometry = clampGeometry(JSON.parse(saved) as Partial<CaptionGeometry>, window.screen);
+          await win.setSize(new LogicalSize(geometry.width, geometry.height));
+          await win.setPosition(new LogicalPosition(geometry.x, geometry.y));
+        } catch {
+          localStorage.removeItem(GEOMETRY_KEY);
+        }
+      }
+      const save = async () => {
+        if (disposed) return;
+        const [position, size, scale] = await Promise.all([
+          win.outerPosition(),
+          win.outerSize(),
+          win.scaleFactor(),
+        ]);
+        localStorage.setItem(
+          GEOMETRY_KEY,
+          JSON.stringify({
+            x: Math.round(position.x / scale),
+            y: Math.round(position.y / scale),
+            width: Math.round(size.width / scale),
+            height: Math.round(size.height / scale),
+          }),
+        );
+      };
+      unlisten.push(await win.onMoved(save));
+      unlisten.push(await win.onResized(save));
+    })();
+    return () => {
+      disposed = true;
+      for (const stop of unlisten) stop();
     };
   }, []);
 

@@ -5,4 +5,5 @@ desktop/target/
 *.log
 node_modules/
 dist/
+mobile/build/
 desktop/.vite/

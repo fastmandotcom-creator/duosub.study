@@ -20,6 +20,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.util.Log;
+import android.widget.Toast;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -44,6 +45,10 @@ public class AudioCaptureService extends Service {
     private MediaProjection projection;
     private AudioRecord record;
     private Thread thread;
+    private NotificationManager notificationManager;
+    private Notification.Action stopAction;
+    /** Last HTTP status shown in the notification; 200 = healthy, so the first success stays quiet. */
+    private int lastIngestCode = 200;
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -147,7 +152,7 @@ public class AudioCaptureService extends Service {
                     peak = 0;
                 }
                 if (pcm.length > 0) {
-                    BridgeAudio.post(bridgeUrl, pcm, pcm.length);
+                    reportIngest(BridgeAudio.post(bridgeUrl, pcm, pcm.length), bridgeUrl);
                 }
             }
             record.stop();
@@ -189,30 +194,54 @@ public class AudioCaptureService extends Service {
     }
 
     private void startForegroundCompat() {
-        NotificationManager manager = getSystemService(NotificationManager.class);
-        manager.createNotificationChannel(new NotificationChannel(
+        notificationManager = getSystemService(NotificationManager.class);
+        notificationManager.createNotificationChannel(new NotificationChannel(
                 CHANNEL, "DuoSub audio capture", NotificationManager.IMPORTANCE_LOW));
         PendingIntent stop = PendingIntent.getService(
                 this, 1,
                 new Intent(this, AudioCaptureService.class).setAction(ACTION_STOP),
                 PendingIntent.FLAG_IMMUTABLE);
-        Notification.Action stopAction = new Notification.Action.Builder(
+        stopAction = new Notification.Action.Builder(
                         android.graphics.drawable.Icon.createWithResource(
                                 this, android.R.drawable.ic_menu_close_clear_cancel),
                         "Dừng", stop)
                 .build();
-        Notification notification = new Notification.Builder(this, CHANNEL)
-                .setContentTitle("DuoSub đang lấy âm thanh")
-                .setContentText("Gửi âm thanh app sang Mac để tạo phụ đề.")
-                .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-                .setOngoing(true)
-                .addAction(stopAction)
-                .build();
+        Notification notification = buildNotification("Gửi âm thanh app sang Mac để tạo phụ đề.");
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(NOTIFICATION_ID, notification,
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
         } else {
             startForeground(NOTIFICATION_ID, notification);
+        }
+    }
+
+    private Notification buildNotification(String text) {
+        return new Notification.Builder(this, CHANNEL)
+                .setContentTitle("DuoSub đang lấy âm thanh")
+                .setContentText(text)
+                .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                .setOngoing(true)
+                .addAction(stopAction)
+                .build();
+    }
+
+    /** Surfaces bridge rejections (409 = no listening session) instead of dropping audio silently. */
+    private void reportIngest(int code, String bridgeUrl) {
+        if (code == lastIngestCode) {
+            return;
+        }
+        lastIngestCode = code;
+        String text = code >= 200 && code < 300
+                ? "Gửi âm thanh app sang Mac để tạo phụ đề."
+                : code == 409
+                        ? "Máy tính chưa bật phiên nghe — bấm Bắt đầu phụ đề trên Mac."
+                        : "Không gửi được audio tới máy tính (" + bridgeUrl + ").";
+        Log.i(TAG, "ingest status " + code + ": " + text);
+        notificationManager.notify(NOTIFICATION_ID, buildNotification(text));
+        if (code < 200 || code >= 300) {
+            // Notifications can be blocked per app; a toast still reaches the user.
+            new Handler(Looper.getMainLooper()).post(
+                    () -> Toast.makeText(this, text, Toast.LENGTH_LONG).show());
         }
     }
 

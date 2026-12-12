@@ -21,7 +21,11 @@ public final class BridgeAudio {
     private BridgeAudio() {
     }
 
-    static void post(String bridgeUrl, byte[] data, int length) {
+    /**
+     * Posts one PCM chunk. Returns the bridge's HTTP status, or -1 when the Mac is unreachable,
+     * so the caller can tell the user why no captions appear instead of failing silently.
+     */
+    static int post(String bridgeUrl, byte[] data, int length) {
         HttpURLConnection connection = null;
         try {
             URL url = new URL(bridgeUrl.replaceAll("/+$", "") + "/ingest/audio");
@@ -44,8 +48,10 @@ public final class BridgeAudio {
             if (code < 200 || code >= 300) {
                 Log.w(TAG, "audio ingest HTTP " + code);
             }
+            return code;
         } catch (Exception error) {
             Log.w(TAG, "audio ingest failed", error);
+            return -1;
         } finally {
             if (connection != null) {
                 connection.disconnect();

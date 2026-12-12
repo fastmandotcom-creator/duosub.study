@@ -25,12 +25,57 @@ import android.widget.Toast;
  */
 public class MainActivity extends Activity {
     private EditText bridgeUrl;
+    private TextView bridgeState;
     private TextView status;
     private Button projectionButton;
 
     private static final int AUDIO_PERMISSION = 7;
     private static final int PROJECTION_REQUEST = 9;
     private static final String KEY_ONBOARDED = "onboarded";
+
+    private final android.os.Handler poller =
+            new android.os.Handler(android.os.Looper.getMainLooper());
+    private boolean polling;
+    /** Re-checks the bridge while this screen is visible, so a wrong address is obvious at once. */
+    private final Runnable pollBridge = new Runnable() {
+        @Override
+        public void run() {
+            if (!polling) {
+                return;
+            }
+            checkBridgeOnce();
+            poller.postDelayed(this, 3000);
+        }
+    };
+
+    private void checkBridgeOnce() {
+        String typed = bridgeUrl.getText().toString().trim();
+        final String target = (typed.isEmpty() ? CaptionService.DEFAULT_BRIDGE : typed)
+                .replaceAll("/+$", "");
+        new Thread(() -> {
+            boolean ok;
+            try {
+                java.net.HttpURLConnection connection = (java.net.HttpURLConnection)
+                        new java.net.URL(target + "/health").openConnection();
+                connection.setConnectTimeout(1500);
+                connection.setReadTimeout(1500);
+                ok = connection.getResponseCode() == 200;
+                connection.disconnect();
+            } catch (Exception error) {
+                ok = false;
+            }
+            final boolean reachable = ok;
+            runOnUiThread(() -> {
+                if (bridgeState == null) {
+                    return;
+                }
+                bridgeState.setText(reachable
+                        ? "● Máy tính: kết nối tốt"
+                        : "● Máy tính: không tới được " + target);
+                bridgeState.setTextColor(reachable ? 0xFF16A34A : 0xFFDC2626);
+            });
+        }).start();
+    }
 
     private boolean accessibilityEnabled() {
         String enabled = Settings.Secure.getString(
@@ -126,6 +171,11 @@ public class MainActivity extends Activity {
         bridgeUrl.setHint(CaptionService.DEFAULT_BRIDGE);
         bridgeUrl.setText(prefs.getString(CaptionService.KEY_BRIDGE, CaptionService.DEFAULT_BRIDGE));
         root.addView(bridgeUrl);
+
+        bridgeState = new TextView(this);
+        bridgeState.setTextSize(12);
+        bridgeState.setPadding(0, (int) (4 * density), 0, 0);
+        root.addView(bridgeState);
 
         root.addView(label("Ngôn ngữ dịch overlay", density));
         Spinner targetSpinner = new Spinner(this);
@@ -255,6 +305,9 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         syncProjectionButton();
+        polling = true;
+        poller.removeCallbacks(pollBridge);
+        poller.post(pollBridge);
         // Coming back from the Accessibility settings: say plainly whether the service is on.
         if (status != null) {
             if (!accessibilityEnabled()) {
@@ -264,6 +317,13 @@ public class MainActivity extends Activity {
                 status.setText("Accessibility đã bật.");
             }
         }
+    }
+
+    @Override
+    protected void onPause() {
+        polling = false;
+        poller.removeCallbacks(pollBridge);
+        super.onPause();
     }
 
     @Override

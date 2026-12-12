@@ -57,7 +57,9 @@ export function OverlayApp() {
   };
 
   const latest = caption.rows.at(-1);
-  if (!caption.visible) return null;
+  // Never gate on caption.visible: the OS window itself is the visibility authority (the tray
+  // toggles it natively), so gating here left the window empty and black when it was opened
+  // from the tray. Render the hint instead; dragging and hiding stay available.
   const hasCaption = latest !== undefined && (latest.translatedText !== '' || latest.sourceText !== '');
 
   return (

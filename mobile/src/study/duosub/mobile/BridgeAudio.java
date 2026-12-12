@@ -1,0 +1,55 @@
+package study.duosub.mobile;
+
+import android.util.Base64;
+import android.util.Log;
+
+import org.json.JSONObject;
+
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+
+/**
+ * Posts captured PCM16 (mono, 16 kHz) to the bridge's /ingest/audio. The phone only captures;
+ * the Mac runs the ASR.
+ */
+public final class BridgeAudio {
+    static final int SAMPLE_RATE = 16_000;
+    private static final String TAG = "DuoSubMobile";
+
+    private BridgeAudio() {
+    }
+
+    static void post(String bridgeUrl, byte[] data, int length) {
+        HttpURLConnection connection = null;
+        try {
+            URL url = new URL(bridgeUrl.replaceAll("/+$", "") + "/ingest/audio");
+            connection = (HttpURLConnection) url.openConnection();
+            connection.setConnectTimeout(3000);
+            connection.setReadTimeout(3000);
+            connection.setRequestMethod("POST");
+            connection.setDoOutput(true);
+            connection.setRequestProperty("Content-Type", "application/json");
+
+            JSONObject body = new JSONObject();
+            body.put("audio_base64", Base64.encodeToString(data, 0, length, Base64.NO_WRAP));
+            body.put("sample_rate", SAMPLE_RATE);
+
+            byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
+            try (OutputStream out = connection.getOutputStream()) {
+                out.write(payload);
+            }
+            int code = connection.getResponseCode();
+            if (code < 200 || code >= 300) {
+                Log.w(TAG, "audio ingest HTTP " + code);
+            }
+        } catch (Exception error) {
+            Log.w(TAG, "audio ingest failed", error);
+        } finally {
+            if (connection != null) {
+                connection.disconnect();
+            }
+        }
+    }
+}

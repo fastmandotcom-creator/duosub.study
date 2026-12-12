@@ -50,6 +50,7 @@ public class AudioCaptureService extends Service {
         return null;
     }
 
+    @SuppressWarnings("deprecation") // getParcelableExtra(String, Class) is API 33+, minSdk is lower.
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent == null) {
@@ -64,7 +65,9 @@ public class AudioCaptureService extends Service {
             return START_NOT_STICKY;
         }
         int resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED);
-        Intent data = intent.getParcelableExtra(EXTRA_DATA);
+        Intent data = Build.VERSION.SDK_INT >= 33
+                ? intent.getParcelableExtra(EXTRA_DATA, Intent.class)
+                : intent.getParcelableExtra(EXTRA_DATA);
         if (resultCode != Activity.RESULT_OK || data == null) {
             stopSelf();
             return START_NOT_STICKY;
@@ -144,7 +147,7 @@ public class AudioCaptureService extends Service {
                     peak = 0;
                 }
                 if (pcm.length > 0) {
-                    MicStreamer.postAudio(bridgeUrl, pcm, pcm.length);
+                    BridgeAudio.post(bridgeUrl, pcm, pcm.length);
                 }
             }
             record.stop();
@@ -193,12 +196,17 @@ public class AudioCaptureService extends Service {
                 this, 1,
                 new Intent(this, AudioCaptureService.class).setAction(ACTION_STOP),
                 PendingIntent.FLAG_IMMUTABLE);
+        Notification.Action stopAction = new Notification.Action.Builder(
+                        android.graphics.drawable.Icon.createWithResource(
+                                this, android.R.drawable.ic_menu_close_clear_cancel),
+                        "Dừng", stop)
+                .build();
         Notification notification = new Notification.Builder(this, CHANNEL)
                 .setContentTitle("DuoSub đang lấy âm thanh")
                 .setContentText("Gửi âm thanh app sang Mac để tạo phụ đề.")
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
                 .setOngoing(true)
-                .addAction(0, "Dừng", stop)
+                .addAction(stopAction)
                 .build();
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(NOTIFICATION_ID, notification,

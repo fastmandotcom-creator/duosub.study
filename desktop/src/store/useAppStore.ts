@@ -126,7 +126,7 @@ export const DEFAULT_SETTINGS: Settings = {
   pairingLan: false,
 };
 
-const APP_VERSION = '1.3.9';
+const APP_VERSION = '1.3.10';
 const STREAM_KEY = 'duosub.desktop.v1';
 
 /** Before the native shell answers, the UA is the only host hint available. */
@@ -144,6 +144,17 @@ let pipeline: TranslationPipeline | null = null;
 let currentTranslator: Translator | null = null;
 let bridgeSpawnAttempted = false;
 let leaseTimer: ReturnType<typeof setInterval> | null = null;
+/**
+ * The user wants captions running. Set on a successful start, cleared by stop() or a bridge
+ * `session_stopped`. A bridge restart (Wi-Fi/host toggle, update, crash) must not look like a
+ * user stop: it keeps this flag so the session is resumed automatically.
+ */
+let desiredSession = false;
+/** Bounded retries for an automatic resume; a permanently broken start must not loop forever. */
+let resumeAttempts = 0;
+const MAX_RESUME_ATTEMPTS = 3;
+/** Consecutive health polls that report no session while the UI still shows one. */
+let sessionMissingStreak = 0;
 
 
 function buildTranslator(settings: Settings): Translator | null {
@@ -182,14 +193,27 @@ export const useAppStore = create<AppState>()(
         });
       };
 
+      const resumeSession = () => {
+        if (!desiredSession || get().starting || get().sessionActive) return;
+        if (resumeAttempts >= MAX_RESUME_ATTEMPTS) {
+          desiredSession = false;
+          set({ lastError: translate(get().settings.locale, 'resumeFailed') });
+          return;
+        }
+        resumeAttempts += 1;
+        void get().start();
+      };
+
       const restartStream = () => {
         unsubscribeStream?.();
         unsubscribeStream = null;
         const state = get();
         client = new BridgeClient(state.settings.bridgeUrl, state.settings.bridgeToken);
         // A fresh viewer must not replay the bridge's ring: that floods stale captions into the
-        // queue and the browser's storage. Start at the newest seq instead.
-        set({ lastSeq: 0, rows: [], interimText: '' });
+        // queue and the browser's storage. Start at the newest seq instead. The session behind a
+        // new bridge process is gone, so show the honest idle state; refreshHealth/resumeSession
+        // brings it back if the user had captions running.
+        set({ lastSeq: 0, rows: [], interimText: '', sessionId: '', sessionActive: false });
         unsubscribeStream = client.subscribe({
           onEvent: (event) => get().handleEvent(event),
           onState: (connection) => set({ connection }),
@@ -199,6 +223,8 @@ export const useAppStore = create<AppState>()(
             // New bridge process: its seq starts at 0 and the old utterances no longer exist.
             pipeline?.cancelAll();
             set({ lastSeq: 0, rows: [], interimText: '', sessionId: '', sessionActive: false, warnings: [] });
+            // The restart was not a user stop: keep captions running without a manual Stop/Start.
+            resumeSession();
           },
         });
       };
@@ -326,6 +352,7 @@ export const useAppStore = create<AppState>()(
         },
 
         setPairingLan: async (enabled) => {
+          const wasActive = desiredSession;
           get().setSettings({ pairingLan: enabled });
           const restarted = await invokeSafe<string>('restart_bridge', {
             host: enabled ? '0.0.0.0' : null,
@@ -337,9 +364,21 @@ export const useAppStore = create<AppState>()(
             });
             return;
           }
-          await new Promise((resolve) => setTimeout(resolve, 700));
+          // The bridge restart dropped the session. Wait for the new process before
+          // re-subscribing, then bring the captions back right away: this window is open now,
+          // so don't depend on the slow health timer (hidden webviews may throttle it).
+          for (let attempt = 0; attempt < 4; attempt += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 700));
+            try {
+              await client.health();
+              break;
+            } catch {
+              // still booting
+            }
+          }
           restartStream();
           await get().refreshHealth();
+          if (wasActive && get().connection === 'online') resumeSession();
         },
 
         finishOnboarding: () => {
@@ -358,6 +397,23 @@ export const useAppStore = create<AppState>()(
               lastError: '',
               ...(host !== get().host ? { host, capabilities: capabilitiesFor(host) } : {}),
             });
+            // A restarted bridge has neither our session nor our lease. If the user had captions
+            // running, bring them back instead of waiting for a manual Stop/Start. When the UI still
+            // thinks the session is alive, require two polls: one stale response can race a start.
+            if (desiredSession && health.session === null) {
+              if (get().sessionActive && !get().starting) {
+                sessionMissingStreak += 1;
+                if (sessionMissingStreak >= 2) {
+                  set({ sessionActive: false, sessionId: '' });
+                  resumeSession();
+                }
+              } else if (!get().starting) {
+                sessionMissingStreak = 0;
+                resumeSession();
+              }
+            } else {
+              sessionMissingStreak = 0;
+            }
             return;
           } catch (error) {
             // First offline tick: ask the native shell to spawn the bundled/local bridge once.
@@ -464,6 +520,10 @@ export const useAppStore = create<AppState>()(
                 ...result.warnings.map((code) => mapWarning(code, state.settings.locale)),
               ],
             });
+            // Remember the user's intent so a bridge restart resumes this session automatically.
+            desiredSession = true;
+            resumeAttempts = 0;
+            sessionMissingStreak = 0;
             if (leaseTimer !== null) clearInterval(leaseTimer);
             leaseTimer = setInterval(() => {
               void client.heartbeatOwner().then((alive) => {
@@ -485,6 +545,10 @@ export const useAppStore = create<AppState>()(
 
         stop: async () => {
           const state = get();
+          // An explicit stop ends the intent: nothing may resurrect this session afterwards.
+          desiredSession = false;
+          resumeAttempts = 0;
+          sessionMissingStreak = 0;
           // History is opt-in and intentionally tiny: long transcripts in localStorage were the
           // main source of UI lag on this machine.
           if (state.settings.keepHistory && state.sessionId !== '' && state.rows.length > 0) {
@@ -563,6 +627,7 @@ export const useAppStore = create<AppState>()(
             case 'session_stopped':
               // Honest UI: the bridge stopped the session. Show the Start button; never restart
               // silently behind the user's back.
+              desiredSession = false;
               set({ sessionActive: false, sessionId: '' });
               break;
             case 'error':
@@ -612,6 +677,7 @@ export const useAppStore = create<AppState>()(
 
         clearSession: () => {
           pipeline?.cancelAll();
+          desiredSession = false;
           set({ rows: [], interimText: '', sessionId: '', sessionActive: false });
           void get().setOverlayVisible(false);
         },

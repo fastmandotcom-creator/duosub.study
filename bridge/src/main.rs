@@ -79,10 +79,7 @@ async fn run() -> Result<(), String> {
         .map_err(|e| format!("duosub-bridge: ASR model unavailable: {e:?}"))?;
 
     let state = api::AppState {
-        cfg: BridgeConfig {
-            token,
-            ..cfg
-        },
+        cfg: BridgeConfig { token, ..cfg },
         bus,
         model: std::sync::Arc::new(std::sync::RwLock::new(model)),
     };

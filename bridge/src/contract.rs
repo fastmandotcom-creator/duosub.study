@@ -81,10 +81,7 @@ pub fn segment_payload(
         session_id: session_id.to_owned(),
         segment_id: segment.id,
         text: segment.text.clone(),
-        is_final: matches!(
-            segment.status,
-            wisp_core::transcript::SegmentStatus::Final
-        ),
+        is_final: matches!(segment.status, wisp_core::transcript::SegmentStatus::Final),
         speaker: segment.speaker.map(|s| s.0),
         source: match segment.source {
             wisp_core::transcript::AudioSourceKind::Microphone => "microphone",
@@ -271,13 +268,15 @@ mod tests {
             Duration::from_millis(10)..Duration::from_millis(90),
             AudioSourceKind::Microphone,
         );
-        let json =
-            serde_json::to_string(&segment_payload("s9", &s, "auto")).expect("serialize");
+        let json = serde_json::to_string(&segment_payload("s9", &s, "auto")).expect("serialize");
         let v: serde_json::Value = serde_json::from_str(&json).expect("parse");
         assert_eq!(v["final"], false);
         assert_eq!(v["source"], "microphone");
         assert!(v.get("speaker").is_none(), "null speaker must be omitted");
-        assert!(v.get("confidence").is_none(), "null confidence must be omitted");
+        assert!(
+            v.get("confidence").is_none(),
+            "null confidence must be omitted"
+        );
         assert_eq!(v["language"], "auto");
     }
 
@@ -308,8 +307,9 @@ mod tests {
     fn start_request_defaults_to_asr_mode() {
         let req: StartRequest = serde_json::from_str(r#"{"language":"vi"}"#).expect("parse");
         assert_eq!(req.mode, "asr");
-        let cap: StartRequest = serde_json::from_str(r#"{"language":"auto","mode":"capture","sources":["system"]}"#)
-            .expect("parse");
+        let cap: StartRequest =
+            serde_json::from_str(r#"{"language":"auto","mode":"capture","sources":["system"]}"#)
+                .expect("parse");
         assert_eq!(cap.mode, "capture");
         assert_eq!(cap.sources, vec!["system"]);
     }

@@ -49,6 +49,19 @@ scripts/phone-caption-ocr.py --once --all # one frame, every line with its box
 - `uiautomator dump` is not a substitute: for Chrome it exposes only the address bar, not web text.
 - USB needs **USB debugging** and the RSA "Allow" prompt. `ioreg -p IOUSB` showing the phone is not enough.
 
+### Phase 1b — bridge ingest + phone web producer (implemented)
+
+The bridge now accepts external captions without a capture session:
+
+- `POST /ingest` `{text, language?, source?, session_id?, final?}` publishes a segment into the
+  same event bus as local ASR, so every `/events` consumer (desktop caption window included)
+  displays it. Verified with `curl` and covered by Rust tests.
+- `GET /phone` serves a microphone page from the bridge itself (same origin, no CORS). On the
+  phone: `adb reverse tcp:4499 tcp:4499`, open `http://127.0.0.1:4499/phone`, tap start, allow
+  the mic. Chrome's speech engine sends recognised text to `/ingest`.
+- Verified end to end on a Nokia C32: spoken sentence → partial captions reached the bridge.
+  The web engine is a stopgap producer; the companion app below is the offline/accurate path.
+
 ### Phase 2 — DuoSub Mobile companion (best practice)
 
 A small Android app owned by this project:

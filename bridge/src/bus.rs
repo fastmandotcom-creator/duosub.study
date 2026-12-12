@@ -4,7 +4,7 @@
 //! with no lock held by any live connection. A dead bridge costs a consumer at most the ring.
 
 use std::collections::VecDeque;
-use std::sync::{Arc, Mutex, atomic::AtomicU64};
+use std::sync::{atomic::AtomicU64, Arc, Mutex};
 
 use tokio::sync::broadcast;
 
@@ -104,7 +104,10 @@ mod tests {
             bus.publish(&event(i));
         }
         let replay = bus.replay_after(5);
-        assert_eq!(replay.iter().map(|e| e.seq).collect::<Vec<_>>(), vec![6, 7, 8, 9, 10]);
+        assert_eq!(
+            replay.iter().map(|e| e.seq).collect::<Vec<_>>(),
+            vec![6, 7, 8, 9, 10]
+        );
         assert_eq!(bus.oldest_seq(), Some(1));
         assert_eq!(bus.latest_seq(), 10);
     }
@@ -117,7 +120,11 @@ mod tests {
         }
         // The first 5 seqs rolled off: the ring now holds exactly the newest CAPACITY events.
         assert_eq!(bus.replay_after(5).len(), RING_CAPACITY);
-        assert_eq!(bus.replay_after(0).len(), RING_CAPACITY, "ring is capped, not unbounded");
+        assert_eq!(
+            bus.replay_after(0).len(),
+            RING_CAPACITY,
+            "ring is capped, not unbounded"
+        );
         assert!(bus.replay_after(RING_CAPACITY as u64 + 5).is_empty());
         assert_eq!(bus.oldest_seq(), Some(6));
         assert_eq!(bus.latest_seq(), (RING_CAPACITY + 5) as u64);

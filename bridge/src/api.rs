@@ -3,17 +3,18 @@
 //! Transport-only: all pipeline/state logic lives in `session.rs`, so this file is just axum
 //! plumbing over the bridge's wire contract.
 
-use std::sync::OnceLock;
+use std::sync::atomic::AtomicU64;
 use std::sync::Mutex;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use axum::body::Body;
 use axum::extract::Query;
 use axum::extract::State;
-use axum::http::StatusCode;
 use axum::http::header;
-use axum::response::Response;
+use axum::http::StatusCode;
 use axum::response::IntoResponse;
+use axum::response::Response;
 use axum::routing::get;
 use axum::routing::post;
 use axum::serve as axum_serve;
@@ -25,12 +26,12 @@ use serde_json::json;
 use crate::bus::EventBus;
 use crate::config::BridgeConfig;
 use crate::contract::{
-    BridgeEvent, ClaimRequest, HealthResponse, OwnerIdRequest, OwnerResponse, OwnerStatus,
-    PollResponse, StartRequest,
+    BridgeEvent, ClaimRequest, EventBody, HealthResponse, OwnerIdRequest, OwnerResponse,
+    OwnerStatus, PollResponse, SegmentPayload, StartRequest,
 };
 use crate::session::{
-    request_system_audio_permission, AsrModel, LiveSession, health as build_health,
-    poll_response, start_session, stop_session,
+    health as build_health, poll_response, request_system_audio_permission, start_session,
+    stop_session, AsrModel, LiveSession,
 };
 
 /// Shared server state. The bridge serves exactly one live session at a time (documented
@@ -84,7 +85,10 @@ fn lease_stale(last_seen_ms: i64, now_ms: i64) -> bool {
 }
 
 fn prune_lease(slot: &mut Option<Lease>, now_ms: i64) {
-    if slot.as_ref().is_some_and(|lease| lease_stale(lease.last_seen_ms, now_ms)) {
+    if slot
+        .as_ref()
+        .is_some_and(|lease| lease_stale(lease.last_seen_ms, now_ms))
+    {
         *slot = None;
     }
 }
@@ -99,7 +103,10 @@ fn owner_response() -> OwnerResponse {
         age_ms: now.saturating_sub(lease.last_seen_ms).max(0) as u64,
     });
     let session_active = session_slot().lock().unwrap().session.is_some();
-    OwnerResponse { owner, session_active }
+    OwnerResponse {
+        owner,
+        session_active,
+    }
 }
 
 /// Claim the lease, or refresh it when the same controller calls again. A different, still-fresh
@@ -391,7 +398,10 @@ async fn sessions_start(
         }
         Err(join) => {
             session_slot().lock().unwrap().starting = false;
-            json_error(StatusCode::SERVICE_UNAVAILABLE, &format!("session start task failed: {join:?}"))
+            json_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                &format!("session start task failed: {join:?}"),
+            )
         }
     }
 }
@@ -426,9 +436,10 @@ async fn sessions_stop(
             let join = tokio::task::spawn_blocking(move || stop_session(&bus, &mut session)).await;
             match join {
                 Ok(()) => json_ok(json!({ "stopped": true })),
-                Err(e) => {
-                    json_error(StatusCode::SERVICE_UNAVAILABLE, &format!("session stop task failed: {e:?}"))
-                }
+                Err(e) => json_error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    &format!("session stop task failed: {e:?}"),
+                ),
             }
         }
         None => json_error(StatusCode::CONFLICT, "no active session"),
@@ -466,7 +477,11 @@ async fn models_select(
     match task.await {
         Ok(Ok(new_model)) => {
             let model_id = new_model.id_str().to_owned();
-            let supported: Vec<String> = new_model.supported_languages().iter().map(|s| s.to_string()).collect();
+            let supported: Vec<String> = new_model
+                .supported_languages()
+                .iter()
+                .map(|s| s.to_string())
+                .collect();
             // Swap under the write lock so in-flight session starts observe a coherent model.
             let mut guard = model.write().unwrap();
             *guard = new_model;
@@ -479,12 +494,10 @@ async fn models_select(
                 "supported_languages": supported,
             }))
         }
-        Ok(Err(e)) => {
-            json_error(
-                StatusCode::SERVICE_UNAVAILABLE,
-                &format!("model select failed ({family}): {e:?} — the model may not be downloadable"),
-            )
-        }
+        Ok(Err(e)) => json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            &format!("model select failed ({family}): {e:?} — the model may not be downloadable"),
+        ),
         Err(join) => json_error(
             StatusCode::SERVICE_UNAVAILABLE,
             &format!("model select task failed: {join:?}"),
@@ -679,7 +692,10 @@ async fn permissions_open_settings(
     if opened {
         json_ok(json!({ "opened": true, "granted": granted }))
     } else {
-        json_error(StatusCode::SERVICE_UNAVAILABLE, "could not open System Settings")
+        json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "could not open System Settings",
+        )
     }
 }
 
@@ -700,8 +716,112 @@ async fn permissions_open_live_captions(
     if opened {
         json_ok(json!({ "opened": true }))
     } else {
-        json_error(StatusCode::SERVICE_UNAVAILABLE, "could not open Live Captions settings")
+        json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "could not open Live Captions settings",
+        )
     }
+}
+
+// ---------------------------------------------------------------------------
+// External caption ingest - phones, OCR readers, any producer that is not local capture
+// ---------------------------------------------------------------------------
+
+/// Segment ids for ingested captions start far above the capture pipeline's per-session ids so
+/// the two producers can never collide in a consumer's upsert key.
+static INGEST_SEGMENT_ID: AtomicU64 = AtomicU64::new(1_000_000);
+
+/// The mobile producer page, served by the bridge itself so it shares the origin (no CORS) and
+/// `fetch('/ingest')` works over `adb reverse` without any LAN exposure.
+const PHONE_PAGE: &str = include_str!("../assets/phone.html");
+
+/// `POST /ingest` request body. Every field except `text` is optional so any producer can push
+/// a caption with one line of code; unknown fields are ignored (forward compatible).
+#[derive(Debug, Clone, Deserialize)]
+struct IngestRequest {
+    text: String,
+    #[serde(default)]
+    language: String,
+    #[serde(default)]
+    source: String,
+    #[serde(default)]
+    session_id: String,
+    #[serde(default = "default_final", rename = "final")]
+    is_final: bool,
+}
+
+fn default_final() -> bool {
+    true
+}
+
+/// Maps an external producer's origin to the wire `source` vocabulary. Anything unknown is
+/// reported as `phone`: the first external producer is the phone and the field is documented as
+/// an open string on the TS side.
+fn ingest_source(raw: &str) -> &'static str {
+    match raw.trim() {
+        "system" => "system",
+        "microphone" => "microphone",
+        "file" => "file",
+        _ => "phone",
+    }
+}
+
+/// Pure builder for an ingested segment event (`seq` is stamped by the bus on publish).
+fn ingest_event(body: &IngestRequest, segment_id: u64, ts: u64) -> BridgeEvent {
+    let language = match body.language.trim() {
+        "" => "auto".to_owned(),
+        value => value.to_owned(),
+    };
+    let session_id = match body.session_id.trim() {
+        "" => "phone".to_owned(),
+        value => value.to_owned(),
+    };
+    BridgeEvent {
+        seq: 0,
+        ts,
+        body: EventBody::Segment(SegmentPayload {
+            session_id,
+            segment_id,
+            text: body.text.trim().to_owned(),
+            is_final: body.is_final,
+            speaker: None,
+            source: ingest_source(&body.source),
+            confidence: None,
+            language,
+            t0_ms: 0,
+            t1_ms: 0,
+        }),
+    }
+}
+
+/// `POST /ingest` - publish a caption from an external producer into the same event bus the
+/// capture pipeline uses. No capture session is needed: every consumer subscribed to `/events`
+/// (desktop caption window included) receives it exactly like a locally recognised segment.
+async fn ingest(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Query(q): Query<HealthQuery>,
+    axum::Json(body): axum::Json<IngestRequest>,
+) -> Response {
+    if !authorized(&headers, q.token.as_deref(), &state.cfg.token) {
+        return unauthenticated().await;
+    }
+    if body.text.trim().is_empty() {
+        return json_error(StatusCode::BAD_REQUEST, "text is required");
+    }
+    let segment_id = INGEST_SEGMENT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let event = ingest_event(&body, segment_id, now_ms_i64().max(0) as u64);
+    let seq = state.bus.publish(&event);
+    json_ok(json!({ "ingested": true, "seq": seq, "segment_id": segment_id }))
+}
+
+/// `GET /phone` - the mobile producer page (microphone → `/ingest`).
+async fn phone_page() -> Response {
+    (
+        [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+        PHONE_PAGE,
+    )
+        .into_response()
 }
 
 pub fn router(state: AppState) -> Router {
@@ -715,31 +835,41 @@ pub fn router(state: AppState) -> Router {
         .route("/sessions/release", post(sessions_release))
         .route("/models/select", post(models_select))
         .route("/events", get(events))
-        .route("/permissions/open-settings", post(permissions_open_settings))
-        .route("/permissions/open-live-captions", post(permissions_open_live_captions))
-        .layer(
-            axum::middleware::from_fn(
-                |req: axum::extract::Request, next: axum::middleware::Next| async move {
-                    let mut res = next.run(req).await;
-                    res.headers_mut().insert(
-                        header::ACCESS_CONTROL_ALLOW_ORIGIN,
-                        axum::http::HeaderValue::from_static("*"),
-                    );
-                    res.headers_mut().insert(
-                        header::ACCESS_CONTROL_ALLOW_HEADERS,
-                        axum::http::HeaderValue::from_static("authorization, content-type, accept"),
-                    );
-                    res
-                },
-            ),
+        .route("/ingest", post(ingest))
+        .route("/phone", get(phone_page))
+        .route(
+            "/permissions/open-settings",
+            post(permissions_open_settings),
         )
+        .route(
+            "/permissions/open-live-captions",
+            post(permissions_open_live_captions),
+        )
+        .layer(axum::middleware::from_fn(
+            |req: axum::extract::Request, next: axum::middleware::Next| async move {
+                let mut res = next.run(req).await;
+                res.headers_mut().insert(
+                    header::ACCESS_CONTROL_ALLOW_ORIGIN,
+                    axum::http::HeaderValue::from_static("*"),
+                );
+                res.headers_mut().insert(
+                    header::ACCESS_CONTROL_ALLOW_HEADERS,
+                    axum::http::HeaderValue::from_static("authorization, content-type, accept"),
+                );
+                res
+            },
+        ))
         .with_state(state)
 }
 
 /// Starts the loopback listener and serves until the process ends. Binds the configured
 /// host (default `127.0.0.1`); anything non-loopback is an operator's explicit choice.
 pub async fn serve(state: AppState) -> std::io::Result<()> {
-    let host = state.cfg.host.parse::<std::net::IpAddr>().unwrap_or(std::net::Ipv4Addr::new(127, 0, 0, 1).into());
+    let host = state
+        .cfg
+        .host
+        .parse::<std::net::IpAddr>()
+        .unwrap_or(std::net::Ipv4Addr::new(127, 0, 0, 1).into());
     let addr = std::net::SocketAddr::from((host, state.cfg.port));
     let listener = tokio::net::TcpListener::bind(addr).await.map_err(|e| {
         // A busy port means TWO bridge instances (a GUI-launched copy vs the LaunchAgent, or a
@@ -753,7 +883,11 @@ pub async fn serve(state: AppState) -> std::io::Result<()> {
         )
     })?;
     spawn_idle_reaper(&state);
-    let auth = if state.cfg.token.is_empty() { "no auth (loopback only)" } else { "token required" };
+    let auth = if state.cfg.token.is_empty() {
+        "no auth (loopback only)"
+    } else {
+        "token required"
+    };
     eprintln!(
         "duosub-bridge: listening on http://{addr} · {auth} · models under {}",
         state.cfg.models_dir.display()
@@ -806,6 +940,60 @@ mod tests {
         assert!(lease_stale(1_000, 1_000 + LEASE_TTL_MS));
         // A clock that moved backwards never silently kills a fresh lease.
         assert!(!lease_stale(10_000, 1_000));
+    }
+
+    #[test]
+    fn ingested_caption_is_a_final_phone_segment() {
+        let request = IngestRequest {
+            text: "  xin chào các bạn  ".to_owned(),
+            language: String::new(),
+            source: String::new(),
+            session_id: String::new(),
+            is_final: true,
+        };
+        let event = ingest_event(&request, 42, 1_700_000_000_000);
+        assert_eq!(
+            event.seq, 0,
+            "seq is stamped by the bus, never by the producer"
+        );
+        match event.body {
+            EventBody::Segment(payload) => {
+                assert_eq!(payload.text, "xin chào các bạn");
+                assert_eq!(payload.source, "phone");
+                assert_eq!(payload.language, "auto");
+                assert_eq!(payload.session_id, "phone");
+                assert_eq!(payload.segment_id, 42);
+                assert!(payload.is_final);
+                assert!(payload.speaker.is_none());
+            }
+            other => panic!("expected a segment, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn ingest_source_keeps_known_origins_and_defaults_to_phone() {
+        assert_eq!(ingest_source("system"), "system");
+        assert_eq!(ingest_source("microphone"), "microphone");
+        assert_eq!(ingest_source("file"), "file");
+        assert_eq!(ingest_source(""), "phone");
+        assert_eq!(ingest_source("extension"), "phone");
+    }
+
+    #[test]
+    fn ingested_caption_reaches_the_event_bus() {
+        let bus = EventBus::new();
+        let request = IngestRequest {
+            text: "hello from the phone".to_owned(),
+            language: "en-US".to_owned(),
+            source: "phone".to_owned(),
+            session_id: "phone".to_owned(),
+            is_final: true,
+        };
+        let seq = bus.publish(&ingest_event(&request, 7, 0));
+        assert_eq!(seq, 1);
+        let replay = bus.replay_after(0);
+        assert_eq!(replay.len(), 1);
+        assert_eq!(replay[0].seq, 1);
     }
 
     #[test]

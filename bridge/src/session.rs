@@ -28,9 +28,9 @@ use wisp_pipeline::{EnergySegmenter, EnergyVad, LiveStream, Segmenter, Session, 
 
 use crate::bus::EventBus;
 use crate::config::BridgeConfig;
-use crate::contract::{WARNING_MICROPHONE_UNAVAILABLE, 
+use crate::contract::{
     segment_payload, BridgeEvent, EventBody, HealthResponse, PcmFramePayload, PollResponse,
-    SessionMeta, SessionStatus, StartRequest,
+    SessionMeta, SessionStatus, StartRequest, WARNING_MICROPHONE_UNAVAILABLE,
 };
 
 /// A resolved ASR model: its on-disk directory plus the catalog family the engine dispatches on.

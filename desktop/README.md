@@ -24,8 +24,11 @@ npm install
 npx tauri dev          # requires a bridge on :4499 (real or mock)
 ```
 
-Open the window, press **Bắt đầu phụ đề / Start captions**, and captions stream in. Press **Stop**
-when done. There is no auto-start and no auto-restart — the button is the single source of truth.
+The app starts in the menu bar (icon **D**) with no main window. Click the icon (or press **⌥⇧O**)
+to show the caption window, then press **Bắt đầu phụ đề / Start captions** (**⌥⇧C**) and captions
+stream in. **Cài đặt / Settings** opens on demand from the tray menu. Press **Stop** when done:
+there is no auto-start and no auto-restart of a capture session — the button is the single source
+of truth.
 
 ## Lifecycle rules (load-bearing)
 
@@ -56,4 +59,4 @@ npm run build
 - No per-app profiles (added complexity across three OSes for little value).
 - No reading of macOS Live Captions via Accessibility (permission is a dead end on this machine).
 - No bundled NLLB translation (too heavy for sub-second drafts).
-- No auto-start / auto-restart (was unreliable in `tauri dev`; removed on purpose).
+- No auto-start / auto-restart of a capture session (was unreliable in `tauri dev`; removed on purpose).

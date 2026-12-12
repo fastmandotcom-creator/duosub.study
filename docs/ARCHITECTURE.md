@@ -39,6 +39,14 @@ Four layers, one wire contract. Nothing above the bridge knows which OS it runs 
 | `bridge/src/platform.rs` | host capability report | capture implementation |
 | `bridge/src/api.rs`, `session.rs` | HTTP + pipeline | OS string comparisons |
 
+## Desktop process model
+
+The desktop app is menubar-first: it starts with no dashboard window. Captions render in a small
+always-on-top window (`overlay.html`, 460×96) toggled from the tray or with ⌥⇧O; the settings
+window (`main`, 420×560) opens on demand from the tray and stays hidden otherwise. Window
+visibility is owned by the native window (tray/hotkey commands), so the caption page always renders
+its content and never depends on frontend state to decide whether the window exists.
+
 ## Invariants
 
 1. **One caption protocol.** Golden bytes are pinned by Rust tests (`contract.rs`) and by TS tests
@@ -50,5 +58,8 @@ Four layers, one wire contract. Nothing above the bridge knows which OS it runs 
 4. **Capability, not OS sniffing.** Clients read `/health.platform`, `capture_backend`,
    `system_audio_supported` and `apple_speech_available` instead of `cfg!(macos)`-style guesses in UI.
 5. **Pure core, thin edges.** Caption upsert, export and vocabulary are testable without a browser.
+6. **Captions are ephemeral, not an archive.** Partial revisions stay in the UI only; just finalized
+   utterances are persisted, a new session clears the previous rows, and the bridge replay ring is
+   bounded (64 events) with `since=latest` so a fresh client can never be flooded by history.
 
 See [CROSS_PLATFORM.md](CROSS_PLATFORM.md) for the port status and the remaining work.

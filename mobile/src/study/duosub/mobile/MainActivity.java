@@ -288,6 +288,10 @@ public class MainActivity extends Activity {
                         .putExtra(AudioCaptureService.EXTRA_DATA, data);
                 startForegroundService(service);
                 status.setText("Đang stream app audio sang Mac…");
+                if (!accessibilityEnabled()) {
+                    Toast.makeText(this, "Bật Accessibility để thấy phụ đề trên điện thoại.",
+                            Toast.LENGTH_LONG).show();
+                }
             }
             syncProjectionButton();
             return;

@@ -66,6 +66,7 @@ public class CaptionService extends AccessibilityService {
     private LinearLayout overlay;
     private TextView overlaySource;
     private TextView overlayTranslation;
+    private TextView overlayLink;
     private Runnable hideOverlay;
 
     @Override
@@ -109,6 +110,7 @@ public class CaptionService extends AccessibilityService {
                     connection.setReadTimeout(0);
                     connection.setRequestProperty("Accept", "text/event-stream");
                     eventsConnection = connection;
+                    setLink(true);
                     try (BufferedReader reader = new BufferedReader(
                             new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
                         String event = "";
@@ -133,6 +135,7 @@ public class CaptionService extends AccessibilityService {
                     }
                 } finally {
                     eventsConnection = null;
+                    setLink(false);
                     if (connection != null) {
                         connection.disconnect();
                     }
@@ -152,6 +155,16 @@ public class CaptionService extends AccessibilityService {
     private String bridgeUrl() {
         return getSharedPreferences(PREFS, MODE_PRIVATE)
                 .getString(KEY_BRIDGE, DEFAULT_BRIDGE);
+    }
+
+    /** Green dot = captions are flowing from the Mac; red = reconnecting. */
+    private void setLink(boolean connected) {
+        Log.i(TAG, "events link " + connected);
+        main.post(() -> {
+            if (overlayLink != null) {
+                overlayLink.setTextColor(connected ? 0xFF4ADE80 : 0xFFF87171);
+            }
+        });
     }
 
     @Override
@@ -200,6 +213,12 @@ public class CaptionService extends AccessibilityService {
         // Top bar: drag anywhere on it, or grab the corner handle to resize the width.
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
+        overlayLink = new TextView(this);
+        overlayLink.setText("●");
+        overlayLink.setTextSize(10);
+        overlayLink.setTextColor(0x66FFFFFF);
+        overlayLink.setPadding(0, 0, (int) (6 * density), 0);
+        bar.addView(overlayLink);
         TextView drag = new TextView(this);
         drag.setText("⠿ kéo để di chuyển");
         drag.setTextSize(10);

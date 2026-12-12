@@ -106,6 +106,7 @@ pub fn run() {
             bridge::start_bridge,
             commands::app_version,
             commands::bridge_request,
+            commands::http_text,
         ])
         .build(tauri::generate_context!())
         .expect("error while building DuoSub Desktop");

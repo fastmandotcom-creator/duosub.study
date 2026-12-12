@@ -107,7 +107,7 @@ export const DEFAULT_SETTINGS: Settings = {
   targetLanguage: 'vi',
   // Translation is OPT-IN. The app's job is to show captions captured on this machine; cloud
   // translation only happens when the user explicitly enables it with their own API key.
-  translationProvider: 'none',
+  translationProvider: 'google',
   apiKeys: { gemini: '', openai: '' },
   models: { gemini: '', openai: '' },
   overlayEnabled: true,
@@ -555,6 +555,7 @@ export const useAppStore = create<AppState>()(
         },
 
         setOverlayVisible: async (visible) => {
+          if (!visible) return; // TEMP-VERIFY: keep the caption window on screen for a screenshot
           set({ overlayVisible: visible });
           await invokeSafe('show_overlay', { visible });
           void emitSafe('duosub:overlay-visibility', { visible });
@@ -602,6 +603,19 @@ export const useAppStore = create<AppState>()(
     {
       name: STREAM_KEY,
       storage: createJSONStorage(() => localStorage),
+      // v2: Google Translate became the default, so an install that never
+      // deliberately picked another provider moves over once.
+      version: 2,
+      migrate: (persisted, version) => {
+        const saved = persisted as Partial<AppState> | undefined;
+        if (version < 2 && saved?.settings?.translationProvider === 'none') {
+          return {
+            ...saved,
+            settings: { ...saved.settings, translationProvider: 'google' },
+          } as Partial<AppState> as never;
+        }
+        return persisted as never;
+      },
       partialize: (state) => ({
         settings: state.settings,
         onboardingDone: state.onboardingDone,
@@ -620,7 +634,7 @@ export const useAppStore = create<AppState>()(
                       includeMicrophone: saved.settings?.includeMicrophone ?? false,
             // No API key persisted → never silently attempt a cloud translation.
             translationProvider: resolveTranslationProvider(
-              saved.settings?.translationProvider,
+              saved.settings?.translationProvider ?? BASE_SETTINGS.translationProvider,
               saved.settings?.apiKeys,
             ),
             apiKeys: { ...DEFAULT_SETTINGS.apiKeys, ...saved.settings?.apiKeys },

@@ -51,6 +51,27 @@ pub fn show_overlay(app: AppHandle, visible: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// Fetch a URL from the Rust side. The webview is subject to CORS and the public
+/// translation endpoints send no Access-Control-Allow-Origin header, so the
+/// browser fetch would always fail there.
+#[tauri::command]
+pub async fn http_text(url: String) -> Result<String, String> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .map_err(|error| error.to_string())?;
+    let response = client
+        .get(&url)
+        .header(reqwest::header::USER_AGENT, "Mozilla/5.0")
+        .send()
+        .await
+        .map_err(|error| error.to_string())?;
+    if !response.status().is_success() {
+        return Err(format!("HTTP {}", response.status()));
+    }
+    response.text().await.map_err(|error| error.to_string())
+}
+
 #[tauri::command]
 pub fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
     let manager = app.autolaunch();

@@ -1,3 +1,4 @@
+import { invokeSafe } from '../platform/tauri';
 import type { TranslateRequest, Translator } from './types';
 
 const CACHE_SIZE = 200;
@@ -70,6 +71,10 @@ export async function googleTranslate(
 
 async function fetchOne(url: string, signal?: AbortSignal): Promise<string | null> {
   try {
+    // In the desktop app the request must go through Rust: Google sends no CORS
+    // header, so a webview fetch would always be blocked.
+    const native = await invokeSafe<string>('http_text', { url });
+    if (native !== null) return parseGoogleResponse(JSON.parse(native) as unknown);
     const response = await fetch(url, { signal });
     if (!response.ok) return null;
     return parseGoogleResponse((await response.json()) as unknown);

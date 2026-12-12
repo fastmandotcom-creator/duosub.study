@@ -75,6 +75,22 @@ adb shell settings put secure enabled_accessibility_services study.duosub.mobile
 adb shell settings put secure accessibility_enabled 1
 ```
 
+## Bilingual caption overlay
+
+While the AccessibilityService is enabled it draws a `TYPE_ACCESSIBILITY_OVERLAY` window (no
+"display over other apps" permission needed) with two lines: the captured source text and its
+Vietnamese translation. It auto-hides after 12s without a new caption.
+
+Translation uses Google's public endpoints, with an in-memory LRU cache (200 entries) so the same
+caption line is never translated twice:
+
+1. `clients5.google.com/translate_a/t?client=dict-chrome-ex` (tried first: the gtx host is blocked
+   on some networks with a Google "Sorry" page),
+2. `translate.googleapis.com/translate_a/single?client=gtx` (fallback).
+
+Both response shapes are parsed. On failure the second line shows `(không dịch được)`. The target
+language is `TARGET_LANGUAGE` in `CaptionService` (default `vi`).
+
 ## Connect to the bridge
 
 USB (no Wi-Fi, no open port):

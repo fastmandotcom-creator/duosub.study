@@ -26,7 +26,12 @@ const phoneSegment = (patch: Partial<BridgeEvent> = {}): BridgeEvent =>
 
 describe('useAppStore external caption ingest', () => {
   beforeEach(() => {
-    useAppStore.setState({ lastSeq: 0, rows: [], interimText: '', sessionActive: false });
+    useAppStore.setState({ lastSeq: 0, rows: [], interimText: '', sessionActive: false, lastPhoneAt: 0 });
+  });
+
+  it('records when the phone producer last sent a caption', () => {
+    useAppStore.getState().handleEvent(phoneSegment());
+    expect(useAppStore.getState().lastPhoneAt).toBeGreaterThan(0);
   });
 
   it('turns a phone-sourced final segment into a caption row', () => {

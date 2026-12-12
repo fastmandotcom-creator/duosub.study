@@ -71,6 +71,8 @@ export interface AppState {
   vocabulary: VocabularyEntry[];
   sessions: SessionRecord[];
   overlayVisible: boolean;
+  /** Wall-clock ms of the last caption that arrived from the phone producer (0 = never). */
+  lastPhoneAt: number;
   version: string;
   host: HostOS;
   capabilities: HostCapabilities;
@@ -229,6 +231,7 @@ export const useAppStore = create<AppState>()(
         vocabulary: [],
         sessions: [],
         overlayVisible: false,
+        lastPhoneAt: 0,
         version: APP_VERSION,
         host: INITIAL_HOST,
         capabilities: capabilitiesFor(INITIAL_HOST),
@@ -390,8 +393,8 @@ export const useAppStore = create<AppState>()(
 
             // Default = system audio only. The microphone is never included unless the user opts
             // in. An empty sources list means "everything available" on the bridge, so pin it.
-            const requestedSources: string[] = [];
-            if (!state.settings.includeMicrophone) requestedSources.push('system');
+            const requestedSources: string[] = ['system'];
+            if (state.settings.includeMicrophone) requestedSources.push('microphone');
             let result: StartResult;
             try {
               result = await client.startSession({
@@ -493,6 +496,9 @@ export const useAppStore = create<AppState>()(
           switch (event.kind) {
             case 'segment': {
               const state = get();
+              if (event.origin === 'phone' || event.source === 'phone') {
+                set({ lastPhoneAt: Date.now() });
+              }
               const text = applyVocabulary(event.text, state.vocabulary);
               if (event.final !== true) {
                 // Partial revisions of the same utterance are a UI concern only. Keep ONE live

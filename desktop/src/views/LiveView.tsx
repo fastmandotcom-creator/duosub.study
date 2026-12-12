@@ -17,6 +17,8 @@ export function LiveView() {
   const lastError = useAppStore((s) => s.lastError);
   const warnings = useAppStore((s) => s.warnings);
   const overlayVisible = useAppStore((s) => s.overlayVisible);
+  const lastPhoneAt = useAppStore((s) => s.lastPhoneAt);
+  const setSettings = useAppStore((s) => s.setSettings);
   const settings = useAppStore((s) => s.settings);
   const host = useAppStore((s) => s.host);
   const capabilities = useAppStore((s) => s.capabilities);
@@ -108,6 +110,25 @@ export function LiveView() {
       {warnings.map((warning, index) => (
         <div className="alert info" key={`${warning}-${index}`}>{warning}</div>
       ))}
+
+      <div className="source-bar">
+        <span className="source-pill on" title="Âm thanh hệ thống (luôn bật)">
+          <i className="source-dot" /> System
+        </span>
+        <button
+          className={`source-pill ${settings.includeMicrophone ? 'on' : ''}`}
+          onClick={() => setSettings({ includeMicrophone: !settings.includeMicrophone })}
+          title="Bật/tắt micro của bạn (khởi động lại phiên nếu đang chạy)"
+        >
+          <i className="source-dot" /> Mic
+        </button>
+        <span
+          className={`source-pill ${lastPhoneAt > 0 ? 'on' : ''}`}
+          title="Phụ đề từ DuoSub Mobile gửi qua bridge (không cần bật phiên)"
+        >
+          <i className="source-dot" /> Phone
+        </span>
+      </div>
 
       <div className="caption-list" ref={listRef}>
         {interimText !== '' && (

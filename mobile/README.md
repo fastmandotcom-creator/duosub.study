@@ -1,8 +1,17 @@
 # DuoSub Mobile (Android companion)
 
-Reads caption text that is already visible on the phone (Live Caption, meeting apps, video
-players) through an AccessibilityService and posts it to the bridge's `POST /ingest`. The Mac
-remains the caption hub; the phone is just another producer.
+Three producers, one bridge. The Mac remains the caption hub; the phone only captures.
+
+| Mode | How | What the Mac runs |
+| --- | --- | --- |
+| Caption text | AccessibilityService reads visible captions → `POST /ingest` | nothing (text arrives ready) |
+| Microphone PCM | `AudioRecord` 16 kHz mono → `POST /ingest/audio` | the ASR |
+| App audio (MediaProjection) | playback capture in a foreground service → `POST /ingest/audio` | the ASR |
+
+MediaProjection requires the system consent dialog and a foreground service. Apps may opt out
+of playback capture (Chrome does); meeting apps that allow it work normally. The app also has a
+**Phát audio test** button that plays a pushed mp3 from its own files dir, which is capturable
+and therefore useful to verify the projection path offline.
 
 ## Build and install
 
@@ -36,10 +45,17 @@ a token (`DUOSUB_TOKEN`).
 
 ## What it sends
 
-One JSON caption per distinct text, deduplicated for 20s and throttled to ~3/s:
+Caption text (deduplicated for 20s, throttled to ~3/s):
 
 ```json
 {"text": "...", "source": "phone", "session_id": "phone", "language": "auto", "final": true}
 ```
 
-The optional package filter limits which apps are read (empty = every app).
+Audio (100 ms chunks, base64 PCM16):
+
+```json
+{"audio_base64": "...", "sample_rate": 16000}
+```
+
+The optional package filter limits which apps the AccessibilityService reads (empty = every
+app), and the bottom-of-screen filter drops non-caption UI chrome.

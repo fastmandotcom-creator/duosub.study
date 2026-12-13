@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Without this string macOS opens the mic but delivers silence (TCC denial). -->
+  <key>NSMicrophoneUsageDescription</key>
+  <string>DuoSub Desktop dùng micro của máy để tạo phụ đề cho cuộc họp hoặc cuộc gọi bạn đang nghe.</string>
+</dict>
+</plist>

@@ -49,6 +49,8 @@ public class AudioCaptureService extends Service {
     private Notification.Action stopAction;
     /** Last HTTP status shown in the notification; 200 = healthy, so the first success stays quiet. */
     private int lastIngestCode = 200;
+    /** Consecutive 409 chunks: the desktop is no longer listening to this phone. */
+    private int rejectedChunks = 0;
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -152,7 +154,21 @@ public class AudioCaptureService extends Service {
                     peak = 0;
                 }
                 if (pcm.length > 0) {
-                    reportIngest(BridgeAudio.post(bridgeUrl, pcm, pcm.length), bridgeUrl);
+                    int code = BridgeAudio.post(bridgeUrl, pcm, pcm.length);
+                    reportIngest(code, bridgeUrl);
+                    if (code == 409) {
+                        // The desktop is not listening (phone source off, session stopped).
+                        // Stop after ~10 s instead of draining the battery forever; the grace
+                        // period covers a desktop session restart, which is brief.
+                        if (++rejectedChunks >= 100) {
+                            Log.i(TAG, "bridge stopped listening: stopping capture");
+                            RUNNING.set(false);
+                            stopSelf();
+                            break;
+                        }
+                    } else {
+                        rejectedChunks = 0;
+                    }
                 }
             }
             record.stop();

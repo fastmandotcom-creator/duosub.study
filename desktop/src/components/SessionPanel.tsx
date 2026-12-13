@@ -31,11 +31,14 @@ export function SessionPanel() {
   const t = (key: Parameters<typeof translate>[1]) => translate(settings.locale, key);
   const live = sessionActive && health?.session?.active === true;
   const names = enabledSources(settings).map((source) => t(source.labelKey));
+  const noSources = names.length === 0;
   const status = starting
     ? t('startingCaptions')
     : live
-      ? `${t('listening')}: ${names.length > 0 ? names.join(' · ') : '—'} · ${formatElapsed(now - sessionStartedAt)}`
-      : t('idleStatus');
+      ? `${t('listening')}: ${names.join(' · ')} · ${formatElapsed(now - sessionStartedAt)}`
+      : noSources
+        ? t('noSourcesHint')
+        : t('idleStatus');
 
   return (
     <section className="control-card session-panel" aria-label={t('sessionSection')}>
@@ -49,13 +52,18 @@ export function SessionPanel() {
       <div className="session-body">
         <button
           className={`button master-toggle ${sessionActive ? 'danger' : 'primary'}`}
-          disabled={starting}
+          // With no source selected there is nothing to listen to; the toggle is disabled so it
+          // cannot silently pick a source behind the user's back. Picking a pill enables it.
+          disabled={starting || (!sessionActive && noSources)}
+          title={!sessionActive && noSources ? t('pickOneSource') : undefined}
           aria-pressed={sessionActive}
           onClick={() => void (sessionActive ? stop() : start())}
         >
           {starting ? t('startingCaptions') : sessionActive ? `■ ${t('stop')}` : `▶ ${t('start')}`}
         </button>
-        <small className="session-hint">{sessionActive ? t('sessionHintOn') : t('sessionHintOff')}</small>
+        <small className="session-hint">
+          {sessionActive ? t('sessionHintOn') : noSources ? t('noSourcesHint') : t('sessionHintOff')}
+        </small>
       </div>
     </section>
   );

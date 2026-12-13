@@ -212,10 +212,29 @@ describe('useAppStore session recovery after a bridge restart', () => {
     expect(startBodies.at(-1)?.sources).toEqual(['phone']);
   });
 
-  it('refuses to turn off the last audio source', () => {
+  it('turning off the last source stops listening instead of forcing another source on', async () => {
+    await useAppStore.getState().start();
+    expect(useAppStore.getState().sessionActive).toBe(true);
+
     useAppStore.getState().setSettings({ includeSystem: false, includePhone: false, includeMicrophone: false });
-    expect(useAppStore.getState().settings.includeSystem).toBe(true);
-    expect(useAppStore.getState().lastError).toBe('Không thể tắt nguồn âm thanh cuối cùng.');
+    const settings = useAppStore.getState().settings;
+    expect(settings.includeSystem).toBe(false);
+    expect(settings.includePhone).toBe(false);
+    expect(settings.includeMicrophone).toBe(false);
+    expect(useAppStore.getState().lastError).toBe('');
+    await vi.waitFor(() => expect(useAppStore.getState().sessionActive).toBe(false));
+    expect(startCalls).toBe(1);
+  });
+
+  it('never opens a session with zero sources', async () => {
+    useAppStore.getState().setSettings({ includeSystem: false, includePhone: false });
+    // Let the bridgeUrl refresh kicked off in beforeEach settle first — a successful health
+    // poll clears lastError, and that race is not what this test is about.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await useAppStore.getState().start();
+    expect(startCalls).toBe(0);
+    expect(useAppStore.getState().lastError).toBe('Chọn ít nhất một nguồn âm thanh trước.');
+    expect(useAppStore.getState().sessionActive).toBe(false);
   });
 
   it('sends exactly the four signals selected in the matrix', async () => {

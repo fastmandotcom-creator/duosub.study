@@ -159,7 +159,7 @@ export const DEFAULT_SETTINGS: Settings = {
   pairingLan: false,
 };
 
-const APP_VERSION = '1.3.33';
+const APP_VERSION = '1.3.34';
 const STREAM_KEY = 'duosub.desktop.v1';
 
 /** Before the native shell answers, the UA is the only host hint available. */
@@ -408,15 +408,13 @@ export const useAppStore = create<AppState>()(
 
         setSettings: (patch) => {
           const before = get().settings;
-          let settings = { ...before, ...patch };
-          if (!settings.includeSystem && !settings.includePhone && !settings.includeMicrophone) {
-            // Never send an empty source list: the bridge reads it as "everything available".
-            // Keep the machine's audio on and say why the click did not stick.
-            settings = { ...settings, includeSystem: true };
-            set({ settings, lastError: translate(settings.locale, 'needOneSource') });
-          } else {
-            set({ settings, lastError: '' });
-          }
+          const settings = { ...before, ...patch };
+          const enabled = enabledSourceCount(settings);
+          // Zero selected sources is a legitimate state: "I am not listening to anything".
+          // Never silently force another source on — that was the old behaviour and it made
+          // turning the mic off look like it switched the audio on. We simply never START
+          // with an empty list, so an empty config is safe to keep in the UI.
+          set({ settings, lastError: '' });
           const sourcesChanged =
             settings.includeSystem !== before.includeSystem ||
             settings.includePhone !== before.includePhone ||
@@ -424,16 +422,22 @@ export const useAppStore = create<AppState>()(
             settings.includeMicrophone !== before.includeMicrophone ||
             settings.fallbackToMicrophone !== before.fallbackToMicrophone;
           if (sourcesChanged && get().sessionActive) {
-            // The bridge only reads `sources` at session start; restart so flipping the toggle
-            // takes effect immediately instead of silently keeping the old stream.
-            restartInProgress = true;
-            void get()
-              .stop()
-              .then(() => get().start())
-              .finally(() => {
-                restartInProgress = false;
-              });
-          } else if (sourcesChanged && enabledSourceCount(settings) > enabledSourceCount(before)) {
+            if (enabled === 0) {
+              // The user removed the last thing we were listening to: that IS the intent to
+              // stop. No fallback source, no error banner — the master switch reads off.
+              void get().stop();
+            } else {
+              // The bridge only reads `sources` at session start; restart so flipping the
+              // toggle takes effect immediately instead of keeping the old stream.
+              restartInProgress = true;
+              void get()
+                .stop()
+                .then(() => get().start())
+                .finally(() => {
+                  restartInProgress = false;
+                });
+            }
+          } else if (sourcesChanged && enabled > enabledSourceCount(before)) {
             // Picking a source while idle IS the intent to listen: start right away so the mic
             // meter and captions respond to the click instead of silently doing nothing.
             void get().start();
@@ -561,6 +565,18 @@ export const useAppStore = create<AppState>()(
         start: async () => {
           const state = get();
           set({ lastError: '', warnings: [], starting: true });
+          // Only the sources the user picked. Never send an empty list: the bridge reads that
+          // as "everything available". Check before any bridge call so a zero-source state is
+          // a clean no-op with an honest message, never an accidental capture.
+          const requestedSources: string[] = [];
+          if (state.settings.includeSystem) requestedSources.push('system');
+          if (state.settings.includePhone) requestedSources.push('phone');
+          if (state.settings.includePhoneMic) requestedSources.push('phone-mic');
+          if (state.settings.includeMicrophone) requestedSources.push('microphone');
+          if (requestedSources.length === 0) {
+            set({ lastError: translate(state.settings.locale, 'pickOneSource'), starting: false });
+            return;
+          }
           try {
             let health: HealthResponse;
             try {
@@ -595,17 +611,6 @@ export const useAppStore = create<AppState>()(
               set({ warnings: [translate(state.settings.locale, 'familyAutoRouted')] });
             }
 
-            // Only the sources the user picked. System audio is the default; the phone is
-            // accepted whenever it connects; the microphone is strictly opt-in. Never send an
-            // empty list: the bridge reads that as "everything available".
-            const requestedSources: string[] = [];
-            if (state.settings.includeSystem) requestedSources.push('system');
-            if (state.settings.includePhone) requestedSources.push('phone');
-            if (state.settings.includePhoneMic) requestedSources.push('phone-mic');
-            if (state.settings.includeMicrophone) requestedSources.push('microphone');
-            if (requestedSources.length === 0) {
-              throw new BridgeCallError(translate(state.settings.locale, 'needOneSource'));
-            }
             let result: StartResult;
             try {
               result = await client.startSession({

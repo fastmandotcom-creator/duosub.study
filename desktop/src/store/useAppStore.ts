@@ -141,7 +141,7 @@ export const DEFAULT_SETTINGS: Settings = {
   pairingLan: false,
 };
 
-const APP_VERSION = '1.3.19';
+const APP_VERSION = '1.3.20';
 const STREAM_KEY = 'duosub.desktop.v1';
 
 /** Before the native shell answers, the UA is the only host hint available. */
@@ -360,6 +360,15 @@ export const useAppStore = create<AppState>()(
             // The caption window's language picker asks the owner of the settings to change.
             void listenSafe<string>('duosub:target-language', (language) => {
               if (typeof language === 'string' && language !== '') get().setSettings({ targetLanguage: language });
+            });
+            // Quick controls in the caption window: font size and the original line.
+            void listenSafe<number>('duosub:font-size', (size) => {
+              if (typeof size === 'number' && Number.isFinite(size)) {
+                get().setSettings({ fontSize: Math.min(32, Math.max(12, Math.round(size))) });
+              }
+            });
+            void listenSafe<boolean>('duosub:show-source', (show) => {
+              if (typeof show === 'boolean') get().setSettings({ showSource: show });
             });
           });
         },

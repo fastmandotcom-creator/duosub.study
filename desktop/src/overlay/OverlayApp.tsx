@@ -1,9 +1,9 @@
-import { useEffect, useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { SourceChip } from '../components/SourceChip';
 import { emitSafe, listenSafe } from '../platform/tauri';
 import { clampGeometry, type CaptionGeometry } from './geometry';
 
-const GEOMETRY_KEY = 'duosub:caption-geometry';
+const GEOMETRY_KEY = 'duosub:caption-geometry:v2';
 const SETTINGS_KEY = 'duosub.desktop.v1';
 const TARGET_LANGUAGES: Array<[code: string, label: string]> = [
   ['vi', 'VI'],
@@ -45,6 +45,15 @@ export function OverlayApp() {
   const [caption, setCaption] = useState<OverlayCaption>(EMPTY);
   const [faded, setFaded] = useState(false);
   const [target, setTarget] = useState(savedTargetLanguage);
+  // Local echo of quick-control changes: the main window persists them, but it only pushes
+  // a new caption payload on the next caption, which may be seconds away.
+  const [fontOverride, setFontOverride] = useState<number | null>(null);
+  const [sourceOverride, setSourceOverride] = useState<boolean | null>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const lastPayloadFont = useRef(EMPTY.fontSize);
+  const lastPayloadSource = useRef(EMPTY.showSource);
+  const fontSize = fontOverride ?? caption.fontSize;
+  const showSource = sourceOverride ?? caption.showSource;
 
   useEffect(() => {
     let unlistenA: () => void = () => undefined;
@@ -118,6 +127,39 @@ export function OverlayApp() {
     };
   }, []);
 
+  // A change coming from the settings window wins over a stale local echo.
+  useEffect(() => {
+    if (caption.fontSize !== lastPayloadFont.current) {
+      lastPayloadFont.current = caption.fontSize;
+      setFontOverride(null);
+    }
+  }, [caption.fontSize]);
+  useEffect(() => {
+    if (caption.showSource !== lastPayloadSource.current) {
+      lastPayloadSource.current = caption.showSource;
+      setSourceOverride(null);
+    }
+  }, [caption.showSource]);
+
+  // Long captions: keep the newest line in view inside the scrollable body.
+  const latestText = caption.rows.at(-1);
+  useEffect(() => {
+    const el = bodyRef.current;
+    if (el !== null) el.scrollTop = el.scrollHeight;
+  }, [latestText?.sourceText, latestText?.translatedText]);
+
+  const changeFont = (delta: number) => {
+    const next = Math.min(32, Math.max(12, fontSize + delta));
+    setFontOverride(next);
+    void emitSafe('duosub:font-size', next);
+  };
+
+  const toggleSource = () => {
+    const next = !showSource;
+    setSourceOverride(next);
+    void emitSafe('duosub:show-source', next);
+  };
+
   const startDrag = (event: MouseEvent) => {
     if (event.button !== 0) return;
     if ('__TAURI_INTERNALS__' in window) {
@@ -149,32 +191,43 @@ export function OverlayApp() {
     <div
       className={`overlay-root ${faded && hasCaption ? 'faded' : ''}`}
       onMouseDown={startDrag}
-      style={{ fontSize: caption.fontSize }}
+      style={{ fontSize }}
     >
-      <button className="overlay-hide" onMouseDown={(e) => e.stopPropagation()} onClick={hide} title="Ẩn phụ đề (hiện lại: ⌥⇧O hoặc click tray)">×</button>
-      <select
-        className="overlay-lang"
-        value={target}
-        title="Ngôn ngữ dịch"
-        onMouseDown={(e) => e.stopPropagation()}
-        onChange={(e) => changeTarget(e.target.value)}
-      >
-        {TARGET_LANGUAGES.map(([code, label]) => (
-          <option key={code} value={code}>{label}</option>
-        ))}
-      </select>
-      {hasCaption && <SourceChip origin={latest.origin ?? latest.source} className="overlay-origin" />}
-      <div className="overlay-grip" title="Kéo để di chuyển">⠿</div>
-      {hasCaption ? (
-        <>
-          <div className="overlay-line">{latest.translatedText || latest.sourceText}</div>
-          {caption.showSource && latest.translatedText !== '' && (
-            <div className="overlay-source">{latest.sourceText}</div>
-          )}
-        </>
-      ) : (
-        <div className="overlay-empty">Chưa có phụ đề — bấm Bắt đầu phụ đề</div>
-      )}
+      <div className="overlay-bar">
+        <button className="overlay-hide" onMouseDown={(e) => e.stopPropagation()} onClick={hide} title="Ẩn phụ đề (hiện lại: ⌥⇧O hoặc click tray)">×</button>
+        {hasCaption && <SourceChip origin={latest.origin ?? latest.source} className="overlay-origin" />}
+        <span className="overlay-spacer" />
+        <div className="overlay-controls" onMouseDown={(e) => e.stopPropagation()}>
+          <button type="button" onClick={() => changeFont(-2)} title="Chữ nhỏ hơn">A−</button>
+          <button type="button" onClick={() => changeFont(2)} title="Chữ lớn hơn">A+</button>
+          <button type="button" onClick={toggleSource} title={showSource ? 'Ẩn câu gốc' : 'Hiện câu gốc'}>
+            {showSource ? 'Gốc: hiện' : 'Gốc: ẩn'}
+          </button>
+          <select
+            className="overlay-lang"
+            value={target}
+            title="Ngôn ngữ dịch"
+            onChange={(e) => changeTarget(e.target.value)}
+          >
+            {TARGET_LANGUAGES.map(([code, label]) => (
+              <option key={code} value={code}>{label}</option>
+            ))}
+          </select>
+        </div>
+        <div className="overlay-grip" title="Kéo để di chuyển">⠿</div>
+      </div>
+      <div className="overlay-body" ref={bodyRef}>
+        {hasCaption ? (
+          <>
+            <div className="overlay-line">{latest.translatedText || latest.sourceText}</div>
+            {showSource && latest.translatedText !== '' && (
+              <div className="overlay-source">{latest.sourceText}</div>
+            )}
+          </>
+        ) : (
+          <div className="overlay-empty">Chưa có phụ đề — bấm Bắt đầu phụ đề</div>
+        )}
+      </div>
     </div>
   );
 }

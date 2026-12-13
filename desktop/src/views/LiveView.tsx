@@ -53,6 +53,20 @@ export function LiveView() {
     health === null
       ? t('bridgeMissing')
       : (MODEL_LABELS[health.model_id] ?? health.model_id);
+  // One primary choice, like a device picker in a big-tech call app: this machine, the phone,
+  // or both. Which underlying bridge sources it maps to stays an implementation detail.
+  const thisMachine = host === 'macos' ? 'Máy Mac' : 'Máy tính';
+  const sourceMode: 'mac' | 'phone' | 'both' =
+    settings.includeSystem && settings.includePhone
+      ? 'both'
+      : settings.includePhone
+        ? 'phone'
+        : 'mac';
+  const chooseSourceMode = (mode: 'mac' | 'phone' | 'both') => {
+    if (mode === 'mac') setSettings({ includeSystem: true, includePhone: false });
+    else if (mode === 'phone') setSettings({ includeSystem: false, includePhone: true });
+    else setSettings({ includeSystem: true, includePhone: true });
+  };
 
   return (
     <div className="view live-view">
@@ -126,18 +140,36 @@ export function LiveView() {
       ))}
 
       <div className="source-bar">
+        <span className="source-label">Nghe từ</span>
         <button
-          className={`source-pill ${settings.includeSystem ? 'on' : ''}`}
-          onClick={() => setSettings({ includeSystem: !settings.includeSystem })}
-          title={
-            settings.includeSystem
-              ? 'Đang nghe âm thanh phát trên máy này (họp, video, trình duyệt)'
-              : 'Bật để nghe âm thanh phát trên máy này'
-          }
-          aria-pressed={settings.includeSystem}
+          className={`source-pill ${sourceMode === 'mac' ? 'on' : ''}`}
+          onClick={() => chooseSourceMode('mac')}
+          title="Âm thanh phát trên máy tính này (họp, video, trình duyệt)"
+          aria-pressed={sourceMode === 'mac'}
         >
-          <i className="source-dot" /> Hệ thống
+          <i className="source-dot" /> {thisMachine}
         </button>
+        <button
+          className={`source-pill ${sourceMode === 'phone' ? 'on' : ''}`}
+          onClick={() => chooseSourceMode('phone')}
+          title={
+            lastPhoneAt > 0
+              ? 'Điện thoại đang được nghe và đã gửi phụ đề trong phiên này'
+              : 'Âm thanh từ điện thoại (QR, Wi-Fi hoặc cáp USB)'
+          }
+          aria-pressed={sourceMode === 'phone'}
+        >
+          <i className="source-dot" /> Điện thoại
+        </button>
+        <button
+          className={`source-pill ${sourceMode === 'both' ? 'on' : ''}`}
+          onClick={() => chooseSourceMode('both')}
+          title="Nghe đồng thời máy tính và điện thoại"
+          aria-pressed={sourceMode === 'both'}
+        >
+          <i className="source-dot" /> Cả hai
+        </button>
+        <span className="source-sep" aria-hidden="true" />
         <button
           className={`source-pill ${settings.includeMicrophone ? 'on' : ''}`}
           onClick={() => setSettings({ includeMicrophone: !settings.includeMicrophone })}
@@ -147,28 +179,16 @@ export function LiveView() {
           <i className="source-dot" /> Mic
         </button>
         <button
-          className={`source-pill ${settings.includePhone ? 'on' : ''} ${pairOpen ? 'open' : ''}`}
-          onClick={() => {
-            const next = !settings.includePhone;
-            setSettings({ includePhone: next });
-            // Turning the phone on is also the moment the user needs QR / USB / Wi-Fi.
-            setPairOpen(next);
-          }}
-          title={
-            settings.includePhone
-              ? lastPhoneAt > 0
-                ? 'Điện thoại đang được nghe và đã gửi phụ đề trong phiên này'
-                : 'Đang nghe điện thoại — bấm để tắt và xem lại tuỳ chọn ghép nối'
-              : 'Bật để nghe âm thanh từ điện thoại (QR, Wi-Fi hoặc cáp USB)'
-          }
-          aria-pressed={settings.includePhone}
-          aria-expanded={pairOpen && settings.includePhone}
+          className={`source-pill ${pairOpen ? 'open' : ''}`}
+          onClick={() => setPairOpen((open) => !open)}
+          title="QR, Wi-Fi hoặc cáp USB cho điện thoại"
+          aria-expanded={pairOpen}
         >
-          <i className="source-dot" /> Điện thoại
+          Ghép nối
         </button>
       </div>
 
-      {pairOpen && settings.includePhone && (
+      {pairOpen && (
         <div className="pair-popover">
           <div className="pair-popover-head">
             <strong>Ghép nối điện thoại</strong>

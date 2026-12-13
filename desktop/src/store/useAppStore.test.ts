@@ -215,7 +215,7 @@ describe('useAppStore session recovery after a bridge restart', () => {
   it('refuses to turn off the last audio source', () => {
     useAppStore.getState().setSettings({ includeSystem: false, includePhone: false, includeMicrophone: false });
     expect(useAppStore.getState().settings.includeSystem).toBe(true);
-    expect(useAppStore.getState().lastError).toBe('Cần ít nhất một nguồn âm thanh.');
+    expect(useAppStore.getState().lastError).toBe('Không thể tắt nguồn âm thanh cuối cùng.');
   });
 
   it('sends exactly the four signals selected in the matrix', async () => {
@@ -229,6 +229,12 @@ describe('useAppStore session recovery after a bridge restart', () => {
     expect(startBodies.at(-1)?.sources).toEqual(['system', 'phone', 'phone-mic', 'microphone']);
   });
 
+  it('starts listening when a source is picked while idle', async () => {
+    useAppStore.getState().setSettings({ includeMicrophone: true });
+    await vi.waitFor(() => expect(startCalls).toBe(1));
+    expect(startBodies.at(-1)?.sources).toContain('microphone');
+  });
+
   it('restarts a running session when a source is toggled', async () => {
     await useAppStore.getState().start();
     expect(startCalls).toBe(1);
@@ -236,6 +242,20 @@ describe('useAppStore session recovery after a bridge restart', () => {
     useAppStore.getState().setSettings({ includePhone: false });
     await vi.waitFor(() => expect(startCalls).toBe(2));
     expect(startBodies.at(-1)?.sources).toEqual(['system']);
+  });
+
+  it('keeps the transcript and clock through a source-toggle restart', async () => {
+    await useAppStore.getState().start();
+    useAppStore.getState().handleEvent(phoneSegment({ seq: 1, final: true, text: 'first line' }));
+    expect(useAppStore.getState().rows).toHaveLength(1);
+    expect(useAppStore.getState().sessionStartedAt).toBeGreaterThan(0);
+
+    useAppStore.getState().setSettings({ includePhone: false });
+    await vi.waitFor(() => expect(startCalls).toBe(2));
+    const state = useAppStore.getState();
+    expect(state.rows.at(-1)?.sourceText).toBe('first line');
+    expect(state.sessionActive).toBe(true);
+    expect(state.sessionStartedAt).toBeGreaterThan(0);
   });
 
   it('ignores a stop event from the previous session after a restart', () => {

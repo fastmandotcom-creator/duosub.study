@@ -76,6 +76,8 @@ export interface AppState {
   interimText: string;
   sessionId: string;
   sessionActive: boolean;
+  /** Wall-clock ms when the current session started — drives the honest elapsed clock in the UI. */
+  sessionStartedAt: number;
   starting: boolean;
   lastError: string;
   warnings: string[];
@@ -157,7 +159,7 @@ export const DEFAULT_SETTINGS: Settings = {
   pairingLan: false,
 };
 
-const APP_VERSION = '1.3.28';
+const APP_VERSION = '1.3.33';
 const STREAM_KEY = 'duosub.desktop.v1';
 
 /** Before the native shell answers, the UA is the only host hint available. */
@@ -193,7 +195,15 @@ let phoneUsbSuppressedFor: string | null = null;
 /** Ticks without a caption session; USB audio stops only after a short grace period so a
  * source toggle (which restarts the session) does not mute/unmute the phone. */
 let phoneUsbIdleTicks = 0;
+/** A source change restarts the session: keep the caption window on screen during the swap. */
+let restartInProgress = false;
 
+
+const enabledSourceCount = (settings: Settings): number =>
+  Number(settings.includeSystem) +
+  Number(settings.includePhone) +
+  Number(settings.includePhoneMic) +
+  Number(settings.includeMicrophone);
 
 function buildTranslator(settings: Settings): Translator | null {
   if (settings.translationProvider === 'none') return new NoopTranslator();
@@ -279,7 +289,7 @@ export const useAppStore = create<AppState>()(
         // queue and the browser's storage. Start at the newest seq instead. The session behind a
         // new bridge process is gone, so show the honest idle state; refreshHealth/resumeSession
         // brings it back if the user had captions running.
-        set({ lastSeq: 0, rows: [], interimText: '', sessionId: '', sessionActive: false });
+        set({ lastSeq: 0, rows: [], interimText: '', sessionId: '', sessionActive: false, sessionStartedAt: 0 });
         unsubscribeStream = client.subscribe({
           onEvent: (event) => get().handleEvent(event),
           onState: (connection) => set({ connection }),
@@ -288,7 +298,7 @@ export const useAppStore = create<AppState>()(
           onReset: () => {
             // New bridge process: its seq starts at 0 and the old utterances no longer exist.
             pipeline?.cancelAll();
-            set({ lastSeq: 0, rows: [], interimText: '', sessionId: '', sessionActive: false, warnings: [] });
+            set({ lastSeq: 0, rows: [], interimText: '', sessionId: '', sessionActive: false, sessionStartedAt: 0, warnings: [] });
             // The restart was not a user stop: keep captions running without a manual Stop/Start.
             resumeSession();
           },
@@ -321,6 +331,7 @@ export const useAppStore = create<AppState>()(
         interimText: '',
         sessionId: '',
         sessionActive: false,
+        sessionStartedAt: 0,
         starting: false,
         lastError: '',
         warnings: [],
@@ -415,7 +426,17 @@ export const useAppStore = create<AppState>()(
           if (sourcesChanged && get().sessionActive) {
             // The bridge only reads `sources` at session start; restart so flipping the toggle
             // takes effect immediately instead of silently keeping the old stream.
-            void get().stop().then(() => get().start());
+            restartInProgress = true;
+            void get()
+              .stop()
+              .then(() => get().start())
+              .finally(() => {
+                restartInProgress = false;
+              });
+          } else if (sourcesChanged && enabledSourceCount(settings) > enabledSourceCount(before)) {
+            // Picking a source while idle IS the intent to listen: start right away so the mic
+            // meter and captions respond to the click instead of silently doing nothing.
+            void get().start();
           }
           // Turning the phone back on is a fresh intent: allow USB audio to start again.
           if (patch.includePhone === true && before.includePhone === false) phoneUsbSuppressedFor = null;
@@ -501,7 +522,7 @@ export const useAppStore = create<AppState>()(
               if (get().sessionActive && !get().starting) {
                 sessionMissingStreak += 1;
                 if (sessionMissingStreak >= 2) {
-                  set({ sessionActive: false, sessionId: '' });
+                  set({ sessionActive: false, sessionId: '', sessionStartedAt: 0 });
                   resumeSession();
                 }
               } else if (!get().starting) {
@@ -610,14 +631,27 @@ export const useAppStore = create<AppState>()(
                 throw error;
               }
             }
+            // A source toggle restarts the bridge session. Keep the transcript the user is
+            // reading (and the live partial) across that swap — only a fresh session clears it.
+            const keepTranscript = restartInProgress;
+            const confirmedHealth = get().health ?? health;
             set({
-              rows: [],
-              interimText: '',
+              ...(keepTranscript ? {} : { rows: [], interimText: '', lastSeq: 0, lastPhoneAt: 0 }),
+              // Reflect the new session in health right away: the 10s poll must not be the
+              // reason the status pill / status line claims "off" while we are listening.
+              health: {
+                ...confirmedHealth,
+                session: {
+                  active: true,
+                  session_id: result.sessionId,
+                  language: state.settings.language,
+                  segment_count: 0,
+                  warnings: result.warnings,
+                },
+              },
               sessionId: result.sessionId,
               sessionActive: true,
-              lastSeq: 0,
-              // The phone pill tracks activity in THIS session, not forever.
-              lastPhoneAt: 0,
+              sessionStartedAt: Date.now(),
               warnings: [
                 ...get().warnings,
                 ...result.warnings.map((code) => mapWarning(code, state.settings.locale)),
@@ -652,6 +686,7 @@ export const useAppStore = create<AppState>()(
                     lastError: '',
                     sessionActive: true,
                     sessionId: running.session_id ?? '',
+                    sessionStartedAt: Date.now(),
                   });
                   return;
                 }
@@ -669,13 +704,14 @@ export const useAppStore = create<AppState>()(
 
         stop: async () => {
           const state = get();
+          const restarting = restartInProgress;
           // An explicit stop ends the intent: nothing may resurrect this session afterwards.
           desiredSession = false;
           resumeAttempts = 0;
           sessionMissingStreak = 0;
           // History is opt-in and intentionally tiny: long transcripts in localStorage were the
           // main source of UI lag on this machine.
-          if (state.settings.keepHistory && state.sessionId !== '' && state.rows.length > 0) {
+          if (!restarting && state.settings.keepHistory && state.sessionId !== '' && state.rows.length > 0) {
             const record: SessionRecord = {
               id: state.sessionId,
               startedAt: Date.now() - (state.rows.at(-1)?.t1Ms ?? 0),
@@ -694,8 +730,10 @@ export const useAppStore = create<AppState>()(
             set({ lastError: error instanceof Error ? error.message : String(error) });
           }
           await client.releaseOwner();
-          set({ sessionActive: false, sessionId: '' });
-          await get().setOverlayVisible(false);
+          // A source-toggle restart is one continuous listening experience: do not let the
+          // master switch flash to "off" for the few hundred ms between stop and start.
+          if (!restarting) set({ sessionActive: false, sessionId: '', sessionStartedAt: 0 });
+          if (!restarting) await get().setOverlayVisible(false);
         },
 
         selectFamily: async (family) => {
@@ -749,6 +787,9 @@ export const useAppStore = create<AppState>()(
               // Only our own successful start() call sets sessionActive=true.
               break;
             case 'session_stopped': {
+              // The old session's stop event is stale during a source-toggle restart: the new
+              // session is already being started and must not be hidden by the old one's death.
+              if (restartInProgress) break;
               const current = get().sessionId;
               // A source toggle restarts the session; the stop of the PREVIOUS one can arrive
               // after the new one started and used to clear the fresh session's state.
@@ -856,7 +897,7 @@ export const useAppStore = create<AppState>()(
         clearSession: () => {
           pipeline?.cancelAll();
           desiredSession = false;
-          set({ rows: [], interimText: '', sessionId: '', sessionActive: false });
+          set({ rows: [], interimText: '', sessionId: '', sessionActive: false, sessionStartedAt: 0 });
           void get().setOverlayVisible(false);
         },
 

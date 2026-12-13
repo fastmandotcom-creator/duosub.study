@@ -1,0 +1,110 @@
+import { useEffect, useRef, useState } from 'react';
+import { translate } from '../i18n';
+import { formatTimestamp } from '../history/export';
+import { useAppStore } from '../store/useAppStore';
+import { SourceChip } from './SourceChip';
+
+/**
+ * Layer 3 — output. These buttons only affect what you SEE (floating window / clipboard);
+ * they never touch capture or the bridge session. That separation is the whole point: the
+ * master switch in SessionPanel owns listening, this panel owns reading.
+ */
+export function CaptionPanel() {
+  const rows = useAppStore((s) => s.rows);
+  const interimText = useAppStore((s) => s.interimText);
+  const settings = useAppStore((s) => s.settings);
+  const overlayVisible = useAppStore((s) => s.overlayVisible);
+  const toggleOverlay = useAppStore((s) => s.toggleOverlay);
+  const copyTranscript = useAppStore((s) => s.copyTranscript);
+  const setView = useAppStore((s) => s.setView);
+
+  const t = (key: Parameters<typeof translate>[1]) => translate(settings.locale, key);
+  const listRef = useRef<HTMLDivElement>(null);
+  const stickRef = useRef(true);
+  const [stickToBottom, setStickToBottom] = useState(true);
+
+  // Follow the newest caption, but stop the moment the user scrolls up — never yank the list
+  // out from under someone who is reading; offer "Mới nhất" to jump back down instead.
+  useEffect(() => {
+    const list = listRef.current;
+    if (list !== null && stickRef.current) list.scrollTop = list.scrollHeight;
+  }, [rows.length, interimText]);
+
+  const onListScroll = () => {
+    const list = listRef.current;
+    if (list === null) return;
+    const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 48;
+    stickRef.current = atBottom;
+    if (atBottom !== stickToBottom) setStickToBottom(atBottom);
+  };
+
+  const jumpToLatest = () => {
+    stickRef.current = true;
+    setStickToBottom(true);
+    const list = listRef.current;
+    if (list !== null) list.scrollTop = list.scrollHeight;
+  };
+
+  const visible = rows.slice(-60);
+
+  return (
+    <section className="control-card caption-panel" aria-label={t('outputSection')}>
+      <div className="control-head">
+        <h2>{t('outputSection')}</h2>
+        <div className="output-actions">
+          <button className="button tiny ghost" onClick={() => void toggleOverlay()}>
+            {overlayVisible ? t('hideOverlay') : t('showOverlay')}
+          </button>
+          <button className="button tiny ghost" onClick={() => void copyTranscript()} disabled={rows.length === 0}>
+            {t('copyTranscript')}
+          </button>
+        </div>
+      </div>
+      <div className="caption-list" ref={listRef} onScroll={onListScroll}>
+        {visible.length === 0 && interimText === '' ? (
+          <div className="empty-state">
+            <div className="empty-icon">◉</div>
+            <h2>{t('captionEmpty')}</h2>
+            <p>{t('captionPlaceholder')}</p>
+            <button className="button ghost" onClick={() => setView('settings')}>{t('settingsTitle')}</button>
+          </div>
+        ) : (
+          visible.map((row) => (
+            <article className={`caption-row ${row.final ? 'final' : 'partial'}`} key={row.id}>
+              <div className="caption-meta">
+                <span className="caption-time">{formatTimestamp(row.t0Ms, '.')}</span>
+                <SourceChip origin={row.origin ?? row.source} />
+                {row.speaker !== undefined && <span className="badge">spk {row.speaker}</span>}
+                {!row.final && <span className="badge live">partial</span>}
+              </div>
+              {settings.showSource && <div className="caption-source">{row.sourceText}</div>}
+              <div className="caption-translated">
+                {row.translatedText !== '' ? (
+                  <>
+                    {settings.showSource && <span className="arrow">→ </span>}
+                    {row.translatedText}
+                  </>
+                ) : row.translationState === 'pending' ? (
+                  <span className="muted">…</span>
+                ) : row.translationState === 'error' ? (
+                  <span className="muted small">{t('error')}</span>
+                ) : null}
+                {row.translationState === 'streaming' && <span className="typing-dot" />}
+              </div>
+            </article>
+          ))
+        )}
+        {/* The live partial stays at the BOTTOM, where the eye already is. */}
+        {interimText !== '' && (
+          <article className="caption-row interim">
+            <div className="caption-meta"><span className="badge live">partial</span></div>
+            <div className="caption-source">{interimText}</div>
+          </article>
+        )}
+        {!stickToBottom && (
+          <button className="caption-jump" onClick={jumpToLatest}>↓ Mới nhất</button>
+        )}
+      </div>
+    </section>
+  );
+}

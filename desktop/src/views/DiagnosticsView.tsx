@@ -35,12 +35,12 @@ export function DiagnosticsView() {
         </div>
         <div className="header-actions">
           <button className="button primary" onClick={() => void writeTextToClipboard(report)}>{t('copyReport')}</button>
-          <button className="button ghost" onClick={() => void checkForUpdates()}>Check updates</button>
+          <button className="button ghost" onClick={() => void checkForUpdates()}>{t('checkUpdates')}</button>
         </div>
       </header>
 
       <section className="settings-section">
-        <div className="section-head"><h2>Report</h2></div>
+        <div className="section-head"><h2>{t('reportTitle')}</h2></div>
         <div className="section-body">
           <textarea className="report" readOnly value={report} rows={24} />
         </div>

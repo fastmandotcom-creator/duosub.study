@@ -49,7 +49,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .sidebar-footer small { line-height: 1.5; }
 .content { flex: 1; min-width: 0; }
 .view { max-width: 1040px; margin: 0 auto; padding: 28px 34px 60px; }
-.view-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; margin-bottom: 22px; }
+.view-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; margin-bottom: 22px; flex-wrap: wrap; }
+/* Never squeeze the title into a letter-per-line column: wrap the actions below instead. */
+.view-header > div:first-child { min-width: 150px; }
 .view-header h1 { margin: 0 0 4px; font-size: 24px; letter-spacing: -0.4px; }
 .view-header p { margin: 0; font-size: 13px; }
 .header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -83,6 +85,7 @@ input[type='range'] { padding: 0; accent-color: var(--accent); }
 .status-pill {
   display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 999px;
   background: var(--panel-2); border: 1px solid var(--line); font-size: 12px; font-weight: 600;
+  white-space: nowrap;
 }
 .status-pill.compact { padding: 6px 10px; }
 .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }

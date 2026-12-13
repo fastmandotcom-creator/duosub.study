@@ -69,7 +69,7 @@ export function HistoryView() {
       <section className="settings-section">
         <div className="section-head">
           <h2>Phiên hiện tại</h2>
-          <p className="muted">{rows.length} utterances</p>
+          <p className="muted">{rows.length} {t('utterances')}</p>
         </div>
         <div className="section-body">
           <ExportButtons rows={rows} locale={locale} />
@@ -101,7 +101,7 @@ export function HistoryView() {
               <div className="section-head row-between">
                 <div>
                   <h2>{new Date(session.startedAt).toLocaleString()} · {session.language}</h2>
-                  <p className="muted">{session.family} · {session.rows.length} utterances</p>
+                  <p className="muted">{session.family} · {session.rows.length} {t('utterances')}</p>
                 </div>
                 <div className="header-actions">
                   <ExportButtons rows={matchingRows} locale={locale} />

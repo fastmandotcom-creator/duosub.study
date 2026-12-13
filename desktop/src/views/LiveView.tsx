@@ -3,7 +3,6 @@ import { useAppStore } from '../store/useAppStore';
 import { translate } from '../i18n';
 import { PairPhonePanel } from '../components/PairPhonePanel';
 import { SourceChip } from '../components/SourceChip';
-import { StatusPill } from '../components/StatusPill';
 import { formatTimestamp } from '../history/export';
 import { installHintFor } from '../bridge/install';
 import { writeTextToClipboard } from '../platform/tauri';
@@ -80,7 +79,6 @@ export function LiveView() {
           </p>
         </div>
         <div className="header-actions">
-          <StatusPill />
           <button className="button ghost" onClick={() => void toggleOverlay()}>
             {overlayVisible ? t('hideOverlay') : t('showOverlay')}
           </button>
@@ -242,8 +240,8 @@ export function LiveView() {
         )}
       </div>
       <footer className="view-footer">
-        <span>{rows.length} utterances · {health?.family ?? '—'}</span>
-        <span>{health?.session?.segment_count ?? 0} segments reported by bridge</span>
+        <span>{rows.length} {t('utterances')} · {health?.family ?? '—'}</span>
+        <span>{health?.session?.segment_count ?? 0} {t('bridgeSegments')}</span>
       </footer>
     </div>
   );

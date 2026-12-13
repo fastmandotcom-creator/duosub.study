@@ -26,7 +26,7 @@ export function StatusPill({ compact = false }: { compact?: boolean }) {
         : state === 'online'
         ? translate(locale, 'readyToStart')
         : state === 'checking'
-          ? 'Checking…'
+          ? translate(locale, 'checking')
           : state === 'reconnecting'
             ? translate(locale, 'reconnecting')
             : state === 'error'

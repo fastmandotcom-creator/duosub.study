@@ -65,7 +65,7 @@ export function SettingsView() {
       </header>
 
       <Section
-        title="Caption source"
+        title={t('captionSource')}
         subtitle={`${OS_LABEL[host]} · ${health?.capture_backend ?? 'bridge chưa kết nối'} · ${capabilities.systemAudioCapture ? 'có capture âm thanh hệ thống' : 'chưa có backend capture hệ thống'}`}
       >
         {!capabilities.systemAudioCapture && (
@@ -78,7 +78,7 @@ export function SettingsView() {
           <label className="field">
             <span>{t('sourceLanguage')}</span>
             <select value={settings.language} onChange={(e) => setSettings({ language: e.target.value })}>
-              <option value="auto">Auto-detect</option>
+              <option value="auto">{t('autoDetect')}</option>
               <option value="en">English</option>
               <option value="vi">Tiếng Việt</option>
               <option value="ja">日本語</option>

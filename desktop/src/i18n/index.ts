@@ -75,6 +75,13 @@ export const en = {
   fontSize: 'Caption size',
   bridgeUrl: 'Bridge address',
   languageNote: 'Auto follows the Mac system language for Apple Speech.',
+  captionSource: 'Caption source',
+  autoDetect: 'Auto-detect',
+  checkUpdates: 'Check updates',
+  reportTitle: 'Report',
+  checking: 'Checking…',
+  utterances: 'utterances',
+  bridgeSegments: 'segments reported by bridge',
   clear: 'Clear',
 } as const;
 
@@ -157,6 +164,13 @@ export const vi: Record<TranslationKey, string> = {
   fontSize: 'Cỡ chữ phụ đề',
   bridgeUrl: 'Địa chỉ bridge',
   languageNote: 'Với Apple Speech, “Auto” theo ngôn ngữ hệ thống của Mac.',
+  captionSource: 'Nguồn phụ đề',
+  autoDetect: 'Tự nhận diện',
+  checkUpdates: 'Kiểm tra cập nhật',
+  reportTitle: 'Báo cáo',
+  checking: 'Đang kiểm tra…',
+  utterances: 'câu',
+  bridgeSegments: 'đoạn do bridge báo',
   clear: 'Xoá',
 };
 

@@ -26,6 +26,9 @@ export function LiveView() {
   const overlayVisible = useAppStore((s) => s.overlayVisible);
   const lastPhoneAt = useAppStore((s) => s.lastPhoneAt);
   const phoneUsbAudio = useAppStore((s) => s.phoneUsbAudio);
+  const micLevel = useAppStore((s) => s.micLevel);
+  const micActive = useAppStore((s) => s.micActive);
+  const refreshMicLevel = useAppStore((s) => s.refreshMicLevel);
   const setSettings = useAppStore((s) => s.setSettings);
   const settings = useAppStore((s) => s.settings);
   const host = useAppStore((s) => s.host);
@@ -48,6 +51,14 @@ export function LiveView() {
     const list = listRef.current;
     if (list !== null && stickRef.current) list.scrollTop = list.scrollHeight;
   }, [rows.length, interimText]);
+
+  // Live mic meter: poll the bridge's real capture level while the mic is part of the session.
+  useEffect(() => {
+    if (!sessionActive || !settings.includeMicrophone) return;
+    void refreshMicLevel();
+    const timer = setInterval(() => void refreshMicLevel(), 300);
+    return () => clearInterval(timer);
+  }, [sessionActive, settings.includeMicrophone, refreshMicLevel]);
 
   const onListScroll = () => {
     const list = listRef.current;
@@ -202,6 +213,25 @@ export function LiveView() {
         >
           <i className="source-dot" /> {thisMic}
         </button>
+        {settings.includeMicrophone && (
+          <span
+            className={`mic-meter ${micActive ? 'active' : ''}`}
+            title={
+              sessionActive
+                ? 'Mức âm lượng micro máy Mac mà bridge đang thu'
+                : 'Bấm Bắt đầu phụ đề để đo micro'
+            }
+          >
+            <svg className="mic-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="9" y="3" width="6" height="11" rx="3" />
+              <path d="M6 11a6 6 0 0 0 12 0M12 17v4" fill="none" stroke="currentColor" strokeWidth="2" />
+            </svg>
+            <span className="mic-track">
+              <span className="mic-fill" style={{ width: `${Math.min(100, Math.round(micLevel * 140))}%` }} />
+            </span>
+            <small>{sessionActive ? (micActive ? 'đang thu' : 'chưa có tín hiệu') : 'bấm Bắt đầu'}</small>
+          </span>
+        )}
         <button
           className={`source-pill ${pairOpen ? 'open' : ''}`}
           onClick={() => setPairOpen((open) => !open)}

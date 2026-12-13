@@ -875,6 +875,20 @@ async fn ingest_audio(
     }
 }
 
+/// `GET /mic/level` - live peak of the microphone the bridge is capturing, for the desktop's
+/// "recording" indicator. `active` is false when no fresh frames arrive (silent/closed mic).
+async fn mic_level(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Query(q): Query<HealthQuery>,
+) -> Response {
+    if !authorized(&headers, q.token.as_deref(), &state.cfg.token) {
+        return unauthenticated().await;
+    }
+    let (level, active) = crate::session::mic_level();
+    json_ok(json!({ "level": level, "active": active }))
+}
+
 /// `GET /phone` - the mobile producer page (microphone → `/ingest`).
 async fn phone_page() -> Response {
     (
@@ -907,6 +921,7 @@ pub fn router(state: AppState) -> Router {
         .route("/events", get(events))
         .route("/ingest", post(ingest))
         .route("/ingest/audio", post(ingest_audio))
+        .route("/mic/level", get(mic_level))
         .route("/phone", get(phone_page))
         .route("/pair", get(pair_page))
         .route(

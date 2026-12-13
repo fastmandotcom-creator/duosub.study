@@ -351,7 +351,10 @@ fn open_streams(requested: &[String]) -> Result<OpenedStreams> {
     }
     if want_mic {
         match wisp_audio::MicSource::from_default() {
-            Ok(src) => streams.push((Box::new(src), AudioSourceKind::Microphone)),
+            Ok(src) => streams.push((
+                Box::new(MeteringSource { inner: src }),
+                AudioSourceKind::Microphone,
+            )),
             Err(e) => {
                 eprintln!("duosub-bridge: microphone capture unavailable: {e:?}");
                 // The microphone only ADDS the user's own voice on top of system audio. When
@@ -954,6 +957,46 @@ fn apple_speech_available() -> bool {
 static SYSTEM_CAPTURE_OPEN: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
+/// Peak level of the newest microphone frame plus when it arrived, for the desktop's live
+/// "recording" indicator (`GET /mic/level`). A short freshness window makes a silent or closed
+/// mic read as inactive instead of showing a frozen level.
+static MIC_LEVEL: std::sync::Mutex<Option<(f32, std::time::Instant)>> =
+    std::sync::Mutex::new(None);
+
+fn note_mic_peak(samples: &[f32]) {
+    let peak = samples.iter().fold(0.0_f32, |max, s| max.max(s.abs()));
+    if let Ok(mut slot) = MIC_LEVEL.lock() {
+        *slot = Some((peak, std::time::Instant::now()));
+    }
+}
+
+/// `(level, active)`: active only while frames keep arriving.
+pub fn mic_level() -> (f32, bool) {
+    match MIC_LEVEL.lock().ok().and_then(|slot| *slot) {
+        Some((level, at)) if at.elapsed() < Duration::from_millis(400) => (level, true),
+        _ => (0.0, false),
+    }
+}
+
+/// Wraps a source and records its peak level for the UI (currently the microphone).
+struct MeteringSource<S> {
+    inner: S,
+}
+
+impl<S: AudioSource> AudioSource for MeteringSource<S> {
+    fn info(&self) -> AudioSourceInfo {
+        self.inner.info()
+    }
+
+    fn next_frame(&mut self) -> Result<Option<AudioFrame>> {
+        let frame = self.inner.next_frame()?;
+        if let Some(frame) = &frame {
+            note_mic_peak(&frame.samples);
+        }
+        Ok(frame)
+    }
+}
+
 /// Whisper language token for a product language code: `auto` (our vocabulary) becomes the empty
 /// string Whisper/sherpa uses for auto-detect. Everything else passes through untouched.
 #[cfg(target_os = "macos")]
@@ -1264,5 +1307,13 @@ mod phone_source_tests {
         assert_eq!(stream_name(&AudioSourceKind::System, "phone"), "phone");
         assert_eq!(stream_name(&AudioSourceKind::System, "system"), "system");
         assert_eq!(stream_name(&AudioSourceKind::Microphone, "microphone"), "microphone");
+    }
+
+    #[test]
+    fn mic_peak_is_reported_as_active() {
+        note_mic_peak(&[0.0, -0.5, 0.25]);
+        let (level, active) = mic_level();
+        assert!(active);
+        assert!((level - 0.5).abs() < 1e-6);
     }
 }

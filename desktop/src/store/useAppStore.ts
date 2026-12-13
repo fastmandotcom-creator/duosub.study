@@ -86,6 +86,10 @@ export interface AppState {
   phoneUsbAudio: boolean;
   phoneUsbBusy: boolean;
   phoneUsbError: string;
+  /** Live peak (0..1) of the microphone the bridge is capturing. */
+  micLevel: number;
+  /** True while fresh mic frames arrive, so the UI can show "đang thu". */
+  micActive: boolean;
   version: string;
   host: HostOS;
   capabilities: HostCapabilities;
@@ -106,6 +110,7 @@ export interface AppState {
   toggleOverlay: () => Promise<void>;
   refreshPhoneUsb: () => Promise<void>;
   togglePhoneUsb: () => Promise<void>;
+  refreshMicLevel: () => Promise<void>;
   addVocabulary: (entry: Omit<VocabularyEntry, 'id'>) => void;
   updateVocabulary: (id: string, patch: Partial<VocabularyEntry>) => void;
   deleteVocabulary: (id: string) => void;
@@ -141,7 +146,7 @@ export const DEFAULT_SETTINGS: Settings = {
   pairingLan: false,
 };
 
-const APP_VERSION = '1.3.20';
+const APP_VERSION = '1.3.21';
 const STREAM_KEY = 'duosub.desktop.v1';
 
 /** Before the native shell answers, the UA is the only host hint available. */
@@ -316,6 +321,8 @@ export const useAppStore = create<AppState>()(
         phoneUsbAudio: false,
         phoneUsbBusy: false,
         phoneUsbError: '',
+        micLevel: 0,
+        micActive: false,
         version: APP_VERSION,
         host: INITIAL_HOST,
         capabilities: capabilitiesFor(INITIAL_HOST),
@@ -773,6 +780,15 @@ export const useAppStore = create<AppState>()(
             await stopPhoneUsb();
           } else {
             await startPhoneUsb();
+          }
+        },
+
+        refreshMicLevel: async () => {
+          try {
+            const { level, active } = await client.micLevel();
+            set({ micLevel: level, micActive: active });
+          } catch {
+            set({ micLevel: 0, micActive: false });
           }
         },
 

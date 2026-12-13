@@ -212,6 +212,16 @@ export class BridgeClient {
     await this.request('/permissions/open-live-captions', { method: 'POST' });
   }
 
+  /** Live peak of the captured microphone: `active` is false when no frames arrive. */
+  async micLevel(): Promise<{ level: number; active: boolean }> {
+    const { body } = await this.request('/mic/level', {}, 1500);
+    const o = (body ?? {}) as Record<string, unknown>;
+    return {
+      level: typeof o.level === 'number' && Number.isFinite(o.level) ? o.level : 0,
+      active: o.active === true,
+    };
+  }
+
   async poll(since: number): Promise<PollResponse | null> {
     const { body } = await this.request('/events', { headers: { Accept: 'application/json' } });
     const url = new URL(this.url('/events', { since: String(since) }));

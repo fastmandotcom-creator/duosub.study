@@ -240,6 +240,16 @@ button.source-pill:hover { color: var(--text); border-color: var(--muted); }
 .pair-usb-audio { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 8px; display: grid; gap: 4px; justify-items: start; }
 .source-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .4; }
 .source-pill.on .source-dot { opacity: 1; background: var(--accent); }
+.mic-meter {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
+  border: 1px solid var(--line); border-radius: 999px; font-size: 11px; color: var(--muted);
+}
+.mic-meter.active { border-color: var(--accent); color: var(--text); }
+.mic-icon { width: 12px; height: 12px; fill: currentColor; }
+.mic-meter.active .mic-icon { color: var(--accent); }
+.mic-track { width: 64px; height: 5px; border-radius: 999px; background: #ffffff1a; overflow: hidden; }
+.mic-fill { display: block; height: 100%; background: var(--accent); transition: width .15s linear; }
+.mic-meter small { font-size: 10px; }
 
 /* ---------- overlay window ---------- */
 .overlay-root {

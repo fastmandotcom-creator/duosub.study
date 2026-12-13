@@ -12,6 +12,7 @@ import android.content.pm.ServiceInfo;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioPlaybackCaptureConfiguration;
+import android.media.MediaRecorder;
 import android.media.AudioRecord;
 import android.media.projection.MediaProjection;
 import android.media.projection.MediaProjectionManager;
@@ -34,6 +35,9 @@ public class AudioCaptureService extends Service {
     static final String ACTION_STOP = "study.duosub.mobile.STOP_AUDIO";
     static final String EXTRA_RESULT_CODE = "result_code";
     static final String EXTRA_DATA = "data";
+    /** "mic" = caption a phone call through the microphone; absent = app playback. */
+    static final String EXTRA_MODE = "mode";
+    static final String MODE_MIC = "mic";
     static final AtomicBoolean RUNNING = new AtomicBoolean(false);
 
     private static final String TAG = "DuoSubMobile";
@@ -51,6 +55,10 @@ public class AudioCaptureService extends Service {
     private int lastIngestCode = 200;
     /** Consecutive 409 chunks: the desktop is no longer listening to this phone. */
     private int rejectedChunks = 0;
+    /** What is being sent to the Mac, for the notification. */
+    private String sourceLabel = "âm thanh app";
+    /** True when capturing the microphone for a phone call instead of app playback. */
+    private boolean micMode = false;
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -67,7 +75,15 @@ public class AudioCaptureService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
+        micMode = MODE_MIC.equals(intent.getStringExtra(EXTRA_MODE));
+        sourceLabel = micMode ? "micro điện thoại" : "âm thanh app";
         startForegroundCompat();
+        if (micMode) {
+            if (!RUNNING.get()) {
+                startCapture(true);
+            }
+            return START_NOT_STICKY;
+        }
         if (Build.VERSION.SDK_INT < 29 || RUNNING.get()) {
             return START_NOT_STICKY;
         }
@@ -91,20 +107,14 @@ public class AudioCaptureService extends Service {
                 stopSelf();
             }
         }, new Handler(Looper.getMainLooper()));
-        startCapture();
+        startCapture(false);
         return START_NOT_STICKY;
     }
 
-    private void startCapture() {
+    private void startCapture(boolean micMode) {
         SharedPreferences prefs = getSharedPreferences(CaptionService.PREFS, MODE_PRIVATE);
         String bridgeUrl = prefs.getString(CaptionService.KEY_BRIDGE, CaptionService.DEFAULT_BRIDGE);
 
-        AudioPlaybackCaptureConfiguration config =
-                new AudioPlaybackCaptureConfiguration.Builder(projection)
-                        .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
-                        .addMatchingUsage(AudioAttributes.USAGE_GAME)
-                        .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
-                        .build();
         AudioFormat format = new AudioFormat.Builder()
                 .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                 .setSampleRate(SAMPLE_RATE)
@@ -113,24 +123,36 @@ public class AudioCaptureService extends Service {
         int minBuffer = AudioRecord.getMinBufferSize(
                 SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
         try {
-            record = new AudioRecord.Builder()
+            AudioRecord.Builder builder = new AudioRecord.Builder()
                     .setAudioFormat(format)
-                    .setBufferSizeInBytes(Math.max(minBuffer, CHUNK_SAMPLES * 2 * 4))
-                    .setAudioPlaybackCaptureConfig(config)
-                    .build();
+                    .setBufferSizeInBytes(Math.max(minBuffer, CHUNK_SAMPLES * 2 * 4));
+            if (micMode) {
+                // A call's audio uses USAGE_VOICE_COMMUNICATION, which Android never lets an app
+                // capture. The microphone (speakerphone) is the only legal way to hear the call.
+                builder.setAudioSource(MediaRecorder.AudioSource.MIC);
+            } else {
+                AudioPlaybackCaptureConfiguration config =
+                        new AudioPlaybackCaptureConfiguration.Builder(projection)
+                                .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                                .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                                .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+                                .build();
+                builder.setAudioPlaybackCaptureConfig(config);
+            }
+            record = builder.build();
         } catch (Exception error) {
             Log.w(TAG, "AudioRecord build failed", error);
             stopSelf();
             return;
         }
         if (record.getState() != AudioRecord.STATE_INITIALIZED) {
-            Log.w(TAG, "playback capture AudioRecord not initialized");
+            Log.w(TAG, "AudioRecord not initialized");
             stopSelf();
             return;
         }
         int captureRate = record.getSampleRate();
         int captureChannels = record.getChannelCount();
-        Log.i(TAG, "playback capture at " + captureRate + " Hz, " + captureChannels + " ch");
+        Log.i(TAG, (micMode ? "microphone" : "playback") + " capture at " + captureRate + " Hz, " + captureChannels + " ch");
 
         RUNNING.set(true);
         thread = new Thread(() -> {
@@ -222,10 +244,12 @@ public class AudioCaptureService extends Service {
                                 this, android.R.drawable.ic_menu_close_clear_cancel),
                         "Dừng", stop)
                 .build();
-        Notification notification = buildNotification("Gửi âm thanh app sang Mac để tạo phụ đề.");
+        Notification notification = buildNotification("Gửi " + sourceLabel + " sang Mac để tạo phụ đề.");
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(NOTIFICATION_ID, notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+                    micMode
+                            ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                            : ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
         } else {
             startForeground(NOTIFICATION_ID, notification);
         }
@@ -248,7 +272,7 @@ public class AudioCaptureService extends Service {
         }
         lastIngestCode = code;
         String text = code >= 200 && code < 300
-                ? "Gửi âm thanh app sang Mac để tạo phụ đề."
+                ? "Gửi " + sourceLabel + " sang Mac để tạo phụ đề."
                 : code == 409
                         ? "Máy tính chưa bật phiên nghe — bấm Bắt đầu phụ đề trên Mac."
                         : "Không gửi được audio tới máy tính (" + bridgeUrl + ").";

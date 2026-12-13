@@ -235,6 +235,12 @@ public class MainActivity extends Activity {
         projectionButton.setOnClickListener(v -> toggleProjection());
         root.addView(projectionButton);
 
+        Button callButton = new Button(this);
+        callButton.setText("Phụ đề cuộc gọi (micro điện thoại)");
+        callButton.setAllCaps(false);
+        callButton.setOnClickListener(v -> startMicCaptions());
+        root.addView(callButton);
+
         status = new TextView(this);
         status.setPadding(0, (int) (16 * density), 0, 0);
         root.addView(status);
@@ -283,6 +289,25 @@ public class MainActivity extends Activity {
         }
         MediaProjectionManager manager = getSystemService(MediaProjectionManager.class);
         startActivityForResult(manager.createScreenCaptureIntent(), PROJECTION_REQUEST);
+    }
+
+    /**
+     * Captions a call answered on this phone. Android never exposes call audio to apps, so the
+     * microphone is the only legal source: on speakerphone it hears both sides.
+     */
+    private void startMicCaptions() {
+        if (AudioCaptureService.RUNNING.get()) {
+            status.setText("Đang chạy — bấm “Dừng chia sẻ âm thanh” trước.");
+            return;
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, AUDIO_PERMISSION);
+            return;
+        }
+        startForegroundService(new Intent(this, AudioCaptureService.class)
+                .setAction(AudioCaptureService.ACTION_START)
+                .putExtra(AudioCaptureService.EXTRA_MODE, AudioCaptureService.MODE_MIC));
+        status.setText("Đang nghe micro để tạo phụ đề cuộc gọi — bật loa ngoài để nghe cả hai bên.");
     }
 
     @Override

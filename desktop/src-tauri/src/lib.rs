@@ -116,6 +116,16 @@ pub fn run() {
             phone_audio::phone_audio_running,
             phone_audio::phone_usb_device,
         ])
+        .on_window_event(|window, event| {
+            if window.label() == "main" {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    // The tray "Cài đặt" item reopens this window: closing it must hide, never
+                    // destroy it (a destroyed window cannot be reopened without restarting the app).
+                    let _ = window.hide();
+                    api.prevent_close();
+                }
+            }
+        })
         .build(tauri::generate_context!())
         .expect("error while building DuoSub Desktop");
 

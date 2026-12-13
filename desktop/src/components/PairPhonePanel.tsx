@@ -84,6 +84,10 @@ export function PairPhonePanel() {
 
   return (
     <div className="pair-phone-panel">
+      <small className="muted">
+        “Mic” ở thanh nguồn là micro của máy tính này. Âm thanh điện thoại (kể cả micro điện thoại)
+        đi qua nguồn “Điện thoại”.
+      </small>
       <label className="pair-toggle">
         <input
           type="checkbox"

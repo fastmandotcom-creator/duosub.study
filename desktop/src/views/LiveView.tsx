@@ -56,6 +56,8 @@ export function LiveView() {
   // One primary choice, like a device picker in a big-tech call app: this machine, the phone,
   // or both. Which underlying bridge sources it maps to stays an implementation detail.
   const thisMachine = host === 'macos' ? 'Máy Mac' : 'Máy tính';
+  // 'Mic' alone is ambiguous: the phone has a microphone too. This one is the computer's.
+  const thisMic = host === 'macos' ? 'Mic máy Mac' : 'Mic máy tính';
   const sourceMode: 'mac' | 'phone' | 'both' =
     settings.includeSystem && settings.includePhone
       ? 'both'
@@ -173,10 +175,10 @@ export function LiveView() {
         <button
           className={`source-pill ${settings.includeMicrophone ? 'on' : ''}`}
           onClick={() => setSettings({ includeMicrophone: !settings.includeMicrophone })}
-          title="Bật/tắt micro của bạn (khởi động lại phiên nếu đang chạy)"
+          title="Micro của máy tính này (không phải micro điện thoại). Khởi động lại phiên nếu đang chạy."
           aria-pressed={settings.includeMicrophone}
         >
-          <i className="source-dot" /> Mic
+          <i className="source-dot" /> {thisMic}
         </button>
         <button
           className={`source-pill ${pairOpen ? 'open' : ''}`}

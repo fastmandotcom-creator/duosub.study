@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # duosub.study — one-command installer for the DuoSub Bridge (on-device system-audio → live captions).
 #
-#   curl -fsSL https://duosub.study/install.sh | bash
+#   curl -fsSL https://github.com/fastmandotcom-creator/duosub.study/releases/download/bridge-latest/install.sh | bash
 #
 # What it does (no prompts, no account, no token):
 #   1. Downloads the prebuilt bridge for your OS/arch from GitHub Releases into ~/.duosub.
@@ -10,17 +10,23 @@
 #      instead (extension-only / no-desktop setups) and wait for /health.
 #   3. Headless only: starts it and waits until http://127.0.0.1:4499/health answers.
 #
-# Uninstall:  bash <(curl -fsSL https://duosub.study/install.sh) --uninstall
-# Status:      bash <(curl -fsSL https://duosub.study/install.sh) --status
+# Uninstall:  bash <(curl -fsSL $SELF_URL) --uninstall
+# Status:      bash <(curl -fsSL $SELF_URL) --status
 set -euo pipefail
 
 REPO="fastmandotcom-creator/duosub.study"
+# Rolling install channel: a dedicated release that ALWAYS carries install.sh + the bridge DMGs.
+# `releases/latest` is not stable for this: desktop and mobile releases also become "latest"
+# and do not ship install.sh, so the one-command install 404'd for end users.
+# The bridge release workflow mirrors new assets here on every tag.
+CHANNEL="${DUOSUB_CHANNEL:-bridge-latest}"
+BASE_URL="https://github.com/$REPO/releases/download/$CHANNEL"
 APP_NAME="DuoSub Bridge.app"
 PORT="${DUOSUB_PORT:-4499}"
 HOME_DIR="$HOME/.duosub"
 MODELS_DIR="$HOME_DIR/models"
 LABEL="com.duosub.bridge"
-SELF_URL="https://github.com/$REPO/releases/latest/download/install.sh"
+SELF_URL="$BASE_URL/install.sh"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 LOG_DIR="$HOME/Library/Logs"
 LOG_FILE="$LOG_DIR/duosub-bridge.log"
@@ -81,7 +87,7 @@ asset="DuoSub-Bridge-${rust_arch}.dmg"
 
 # --- 2. Download + extract (dmg is the source of truth) ---------------------
 mkdir -p "$HOME_DIR"
-url="https://github.com/$REPO/releases/latest/download/$asset"
+url="$BASE_URL/$asset"
 say "Downloading ${asset}…"
 tmp="$(mktemp -d)"
 attach_point="$(mktemp -d)"
@@ -124,9 +130,14 @@ fi
 # --- 3. Auto-start at login (headless only) ---------------------------------
 # DuoSub Desktop now ships the bridge as a sidecar and owns its lifetime, so a
 # login agent would only create a second, hidden instance. Opt in explicitly.
-if [ "$os" = "Darwin" ] && [ "${DUOSUB_HEADLESS:-0}" != "1" ]; then
-  say "Installed. Open DuoSub Desktop to start the bridge (one app, one toggle)."
-  say "For a headless bridge (Chrome extension only), rerun with: DUOSUB_HEADLESS=1 bash install.sh"
+# Who supervises the bridge? If DuoSub Desktop is on this Mac, it owns the bridge's lifetime and
+# a login agent would only create a second hidden instance. On a machine that only has the
+# browser extension, nobody else would ever start it: register the agent so the command the
+# extension shows actually ends with a running bridge. DUOSUB_HEADLESS forces the agent.
+DESKTOP_APP="/Applications/DuoSub Desktop.app"
+if [ "$os" = "Darwin" ] && [ "${DUOSUB_HEADLESS:-0}" != "1" ] && [ -d "$DESKTOP_APP" ]; then
+  say "Installed. DuoSub Desktop is on this Mac and supervises the bridge: open it (one app, one toggle)."
+  say "For a headless bridge (browser extension only), rerun with: DUOSUB_HEADLESS=1 bash install.sh"
   exit 0
 fi
 if [ "$os" = "Darwin" ]; then
@@ -205,7 +216,7 @@ for _ in $(seq 1 150); do
       warn "  (nothing else to find or type — the app is already listed on that page)"
       exit 0
     fi
-    say "DONE. In the LiveCode extension: Settings → Live Caption (ASR) → Caption source → \"Wisp ASR (on-device)\"."
+    say "DONE. In the LiveCode extension: Settings → Live Caption (ASR) → Caption source → \"DuoSub (on-device)\"."
     say "No token, no account, no cloud — audio never leaves this machine."
     exit 0
   fi

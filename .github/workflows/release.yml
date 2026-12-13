@@ -186,7 +186,7 @@ jobs:
 
             **Path A — One command (default, recommended):**
             ```bash
-            curl -fsSL https://github.com/fastmandotcom-creator/duosub.study/releases/latest/download/install.sh | bash
+            curl -fsSL https://github.com/fastmandotcom-creator/duosub.study/releases/download/bridge-latest/install.sh | bash
             ```
             This is the single end-user entry point: downloads the `.dmg`, attaches it with
             `hdiutil`, copies **DuoSub Bridge.app** into /Applications, registers the LaunchAgent
@@ -204,3 +204,30 @@ jobs:
             permission prompt in a single shot. Path B exists for the "my Terminal is blocked by
             MDM" case — it installs the app, but the user still needs Path A (or manual LaunchAgent
             registration) for auto-start. The artifact is the SAME `.dmg` either way — no fork.
+
+  # The one-command installer must live at a URL that never disappears. `releases/latest` is NOT
+  # that URL: desktop and mobile releases also become "latest" and carry no install.sh, which is
+  # exactly how end users got a 404. So every bridge release also mirrors its installer + DMGs
+  # into a dedicated rolling release (`bridge-latest`), which is what install.sh and the clients
+  # point at. Direct asset URLs work regardless of which release GitHub calls "latest".
+  channel:
+    name: Mirror into the rolling install channel
+    needs: publish
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish install.sh + DMGs to bridge-latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release view bridge-latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create bridge-latest --repo "$GITHUB_REPOSITORY" --prerelease \
+              --title "DuoSub Bridge (rolling install channel)" \
+              --notes "Always carries the newest install.sh and bridge DMGs. Stable download URL for the one-command install; updated automatically by the bridge release workflow."
+          mkdir -p channel
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --pattern 'install.sh' --pattern 'DuoSub-Bridge-*.dmg' --dir channel --clobber
+          gh release upload bridge-latest channel/* --repo "$GITHUB_REPOSITORY" --clobber
+          curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/bridge-latest/install.sh" >/dev/null
+          echo "bridge-latest now serves: $(ls channel)"

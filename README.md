@@ -32,7 +32,7 @@ No account. No cloud. No token. No API key. Audio never leaves your computer.
 **macOS — one command:**
 
 ```bash
-curl -fsSL https://github.com/fastmandotcom-creator/duosub.study/releases/latest/download/install.sh | bash
+curl -fsSL https://github.com/fastmandotcom-creator/duosub.study/releases/download/bridge-latest/install.sh | bash
 ```
 
 That single command installs **DuoSub Bridge.app** into `/Applications`, registers a LaunchAgent so
@@ -80,8 +80,8 @@ and Cantonese.
 ## Useful commands
 
 ```bash
-bash <(curl -fsSL https://github.com/fastmandotcom-creator/duosub.study/releases/latest/download/install.sh) --status      # is it running?
-bash <(curl -fsSL https://github.com/fastmandotcom-creator/duosub.study/releases/latest/download/install.sh) --uninstall  # remove + auto-start entry
+bash <(curl -fsSL https://github.com/fastmandotcom-creator/duosub.study/releases/download/bridge-latest/install.sh) --status      # is it running?
+bash <(curl -fsSL https://github.com/fastmandotcom-creator/duosub.study/releases/download/bridge-latest/install.sh) --uninstall  # remove + auto-start entry
 ```
 
 | Where | What |

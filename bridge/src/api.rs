@@ -885,8 +885,21 @@ async fn mic_level(
     if !authorized(&headers, q.token.as_deref(), &state.cfg.token) {
         return unauthenticated().await;
     }
-    let (level, active) = crate::session::mic_level();
-    json_ok(json!({ "level": level, "active": active }))
+    let (device, level, active) = crate::session::mic_state();
+    json_ok(json!({ "device": device, "level": level, "active": active }))
+}
+
+/// `GET /mic/devices` - input devices the bridge can open, for the desktop's picker.
+async fn mic_devices(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Query(q): Query<HealthQuery>,
+) -> Response {
+    if !authorized(&headers, q.token.as_deref(), &state.cfg.token) {
+        return unauthenticated().await;
+    }
+    let devices = wisp_audio::list_input_devices();
+    json_ok(json!({ "devices": devices }))
 }
 
 /// `GET /phone` - the mobile producer page (microphone → `/ingest`).
@@ -922,6 +935,7 @@ pub fn router(state: AppState) -> Router {
         .route("/ingest", post(ingest))
         .route("/ingest/audio", post(ingest_audio))
         .route("/mic/level", get(mic_level))
+        .route("/mic/devices", get(mic_devices))
         .route("/phone", get(phone_page))
         .route("/pair", get(pair_page))
         .route(

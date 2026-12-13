@@ -18,6 +18,8 @@ export interface StartSessionRequest {
   sources?: string[];
   /** `asr` = on-device transcription, `capture` = raw PCM only (cloud STT path). */
   mode?: 'asr' | 'capture';
+  /** Input device name for the microphone source; empty = system default. */
+  micDevice?: string;
 }
 
 export interface SubscribeHandlers {
@@ -141,6 +143,7 @@ export class BridgeClient {
         sources: req.sources ?? [],
         mode: req.mode ?? 'asr',
         owner: this.ownerId,
+        ...(req.micDevice ? { mic_device: req.micDevice } : {}),
       }),
     }, 60000); // a model build/download can take a while
     const result = parseStartResult(body);
@@ -213,13 +216,21 @@ export class BridgeClient {
   }
 
   /** Live peak of the captured microphone: `active` is false when no frames arrive. */
-  async micLevel(): Promise<{ level: number; active: boolean }> {
+  async micLevel(): Promise<{ device: string; level: number; active: boolean }> {
     const { body } = await this.request('/mic/level', {}, 1500);
     const o = (body ?? {}) as Record<string, unknown>;
     return {
+      device: typeof o.device === 'string' ? o.device : '',
       level: typeof o.level === 'number' && Number.isFinite(o.level) ? o.level : 0,
       active: o.active === true,
     };
+  }
+
+  /** Input devices the bridge can open (microphones, virtual loopbacks, ...). */
+  async micDevices(): Promise<string[]> {
+    const { body } = await this.request('/mic/devices', {}, 4000);
+    const o = (body ?? {}) as Record<string, unknown>;
+    return Array.isArray(o.devices) ? o.devices.filter((d): d is string => typeof d === 'string') : [];
   }
 
   async poll(since: number): Promise<PollResponse | null> {

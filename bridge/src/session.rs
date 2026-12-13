@@ -306,7 +306,7 @@ fn stream_name(kind: &AudioSourceKind, source_name: &str) -> String {
 /// Per-stream audio sources the bridge knows how to open, tagged with their source kind.
 /// Both streams share one engine (the session's shared transcriber), so mic + system get a single
 /// coherent language and rolling context — the app's dual-stream design.
-fn open_streams(requested: &[String]) -> Result<OpenedStreams> {
+fn open_streams(requested: &[String], mic_device: Option<&str>) -> Result<OpenedStreams> {
     let want_mic = requested.is_empty() || requested.iter().any(|s| s == "microphone");
     let want_system = requested.is_empty() || requested.iter().any(|s| s == "system");
     // The phone is an explicit-only source: it has no audio until the companion app pushes
@@ -350,11 +350,20 @@ fn open_streams(requested: &[String]) -> Result<OpenedStreams> {
         }
     }
     if want_mic {
-        match wisp_audio::MicSource::from_default() {
-            Ok(src) => streams.push((
-                Box::new(MeteringSource { inner: src }),
-                AudioSourceKind::Microphone,
-            )),
+        let opened = match mic_device.filter(|name| !name.is_empty()) {
+            Some(name) => wisp_audio::MicSource::from_device(name),
+            None => wisp_audio::MicSource::from_default(),
+        };
+        match opened {
+            Ok(src) => {
+                if let Ok(mut slot) = MIC_DEVICE.lock() {
+                    *slot = Some(src.info().name);
+                }
+                streams.push((
+                    Box::new(MeteringSource { inner: src }),
+                    AudioSourceKind::Microphone,
+                ))
+            }
             Err(e) => {
                 eprintln!("duosub-bridge: microphone capture unavailable: {e:?}");
                 // The microphone only ADDS the user's own voice on top of system audio. When
@@ -613,7 +622,7 @@ pub fn start_session(
         }
     }
 
-    let (streams, warnings) = open_streams(&req.sources)?;
+    let (streams, warnings) = open_streams(&req.sources, req.mic_device.as_deref())?;
     let stream_names: Vec<String> = streams
         .iter()
         .map(|(source, kind)| stream_name(kind, &source.info().name))
@@ -702,7 +711,7 @@ pub fn start_capture_session(
     bus: &EventBus,
     req: &StartRequest,
 ) -> Result<LiveSession> {
-    let (streams, warnings) = open_streams(&req.sources)?;
+    let (streams, warnings) = open_streams(&req.sources, req.mic_device.as_deref())?;
     let stream_names: Vec<String> = streams
         .iter()
         .map(|(source, kind)| stream_name(kind, &source.info().name))
@@ -962,6 +971,16 @@ static SYSTEM_CAPTURE_OPEN: std::sync::atomic::AtomicBool =
 /// mic read as inactive instead of showing a frozen level.
 static MIC_LEVEL: std::sync::Mutex<Option<(f32, std::time::Instant)>> =
     std::sync::Mutex::new(None);
+
+/// Name of the input device the microphone source opened, for the desktop's picker.
+static MIC_DEVICE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// `(device name, level, active)` for the desktop's mic indicator.
+pub fn mic_state() -> (Option<String>, f32, bool) {
+    let device = MIC_DEVICE.lock().ok().and_then(|slot| slot.clone());
+    let (level, active) = mic_level();
+    (device, level, active)
+}
 
 fn note_mic_peak(samples: &[f32]) {
     let peak = samples.iter().fold(0.0_f32, |max, s| max.max(s.abs()));

@@ -177,6 +177,9 @@ pub struct StartRequest {
     /// Optional controller id for the multi-client lease. Old clients omit it and keep working.
     #[serde(default)]
     pub owner: String,
+    /// Input device name for the microphone source. Empty/absent = the system default.
+    #[serde(default)]
+    pub mic_device: Option<String>,
 }
 
 fn default_mode() -> String {

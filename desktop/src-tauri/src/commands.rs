@@ -60,6 +60,46 @@ pub fn show_overlay(app: AppHandle, visible: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// Current system input volume (0-100). macOS only; other hosts return null.
+#[tauri::command]
+pub fn mic_volume() -> Option<u8> {
+    #[cfg(target_os = "macos")]
+    {
+        let out = std::process::Command::new("osascript")
+            .args(["-e", "input volume of (get volume settings)"])
+            .output()
+            .ok()?;
+        String::from_utf8_lossy(&out.stdout).trim().parse().ok()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        None
+    }
+}
+
+/// Sets the system input volume (0-100). macOS only.
+#[tauri::command]
+pub fn set_mic_volume(volume: u8) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let script = format!("set volume input volume {}", volume.min(100));
+        let status = std::process::Command::new("osascript")
+            .args(["-e", &script])
+            .status()
+            .map_err(|e| e.to_string())?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err("không đổi được âm lượng micro".to_owned())
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = volume;
+        Err("chỉ hỗ trợ trên macOS".to_owned())
+    }
+}
+
 /// Fetch a URL from the Rust side. The webview is subject to CORS and the public
 /// translation endpoints send no Access-Control-Allow-Origin header, so the
 /// browser fetch would always fail there.

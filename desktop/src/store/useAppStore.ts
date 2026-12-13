@@ -43,6 +43,8 @@ export interface Settings {
   includeSystem: boolean;
   /** Accept audio pushed by the phone companion. On by default; free when no phone connects. */
   includePhone: boolean;
+  /** Input device for the microphone source. Empty = the system default. */
+  micDevice: string;
   /** Fall back to microphone-only when system audio is temporarily unavailable. Opt-in. */
   fallbackToMicrophone: boolean;
   /** Bind the bridge to 0.0.0.0 so a phone on the same Wi-Fi can pair over the LAN. */
@@ -90,6 +92,10 @@ export interface AppState {
   micLevel: number;
   /** True while fresh mic frames arrive, so the UI can show "đang thu". */
   micActive: boolean;
+  /** Input device the bridge actually opened. */
+  micDeviceName: string;
+  /** Input devices the bridge can open (loaded on demand). */
+  micDevices: string[];
   version: string;
   host: HostOS;
   capabilities: HostCapabilities;
@@ -111,6 +117,7 @@ export interface AppState {
   refreshPhoneUsb: () => Promise<void>;
   togglePhoneUsb: () => Promise<void>;
   refreshMicLevel: () => Promise<void>;
+  loadMicDevices: () => Promise<void>;
   addVocabulary: (entry: Omit<VocabularyEntry, 'id'>) => void;
   updateVocabulary: (id: string, patch: Partial<VocabularyEntry>) => void;
   deleteVocabulary: (id: string) => void;
@@ -142,11 +149,12 @@ export const DEFAULT_SETTINGS: Settings = {
   includeMicrophone: false,
   includeSystem: true,
   includePhone: true,
+  micDevice: '',
   fallbackToMicrophone: false,
   pairingLan: false,
 };
 
-const APP_VERSION = '1.3.22';
+const APP_VERSION = '1.3.24';
 const STREAM_KEY = 'duosub.desktop.v1';
 
 /** Before the native shell answers, the UA is the only host hint available. */
@@ -323,6 +331,8 @@ export const useAppStore = create<AppState>()(
         phoneUsbError: '',
         micLevel: 0,
         micActive: false,
+        micDeviceName: '',
+        micDevices: [],
         version: APP_VERSION,
         host: INITIAL_HOST,
         capabilities: capabilitiesFor(INITIAL_HOST),
@@ -576,6 +586,7 @@ export const useAppStore = create<AppState>()(
                 language: state.settings.language,
                 sources: requestedSources,
                 mode: 'asr',
+                micDevice: state.settings.micDevice,
               });
             } catch (error) {
               const message = error instanceof Error ? error.message : String(error);
@@ -785,10 +796,18 @@ export const useAppStore = create<AppState>()(
 
         refreshMicLevel: async () => {
           try {
-            const { level, active } = await client.micLevel();
-            set({ micLevel: level, micActive: active });
+            const { device, level, active } = await client.micLevel();
+            set({ micDeviceName: device, micLevel: level, micActive: active });
           } catch {
             set({ micLevel: 0, micActive: false });
+          }
+        },
+
+        loadMicDevices: async () => {
+          try {
+            set({ micDevices: await client.micDevices() });
+          } catch {
+            set({ micDevices: [] });
           }
         },
 

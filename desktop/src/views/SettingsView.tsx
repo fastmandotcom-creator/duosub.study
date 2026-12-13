@@ -1,9 +1,10 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { PairPhonePanel } from '../components/PairPhonePanel';
 import { useAppStore } from '../store/useAppStore';
 import { translate } from '../i18n';
 import type { TranslationProvider } from '../translation/types';
 import { OS_LABEL } from '../platform/os';
+import { invokeSafe, isTauri } from '../platform/tauri';
 
 const FAMILIES = [
   { id: 'apple-speech', label: 'Apple Speech (on-device)', hint: 'macOS 26+ · không tải model · en/zh/ja/ko/yue' },
@@ -50,6 +51,13 @@ export function SettingsView() {
   const deleteVocabulary = useAppStore((s) => s.deleteVocabulary);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const micDeviceName = useAppStore((s) => s.micDeviceName);
+  const micDevices = useAppStore((s) => s.micDevices);
+  const [micVolume, setMicVolume] = useState<number | null>(null);
+  useEffect(() => {
+    if (!isTauri()) return;
+    void invokeSafe<number>('mic_volume').then((volume) => setMicVolume(volume ?? null));
+  }, []);
   const t = (key: Parameters<typeof translate>[1]) => translate(settings.locale, key);
 
   const family = FAMILIES.find((item) => item.id === settings.family) ?? FAMILIES[0];
@@ -204,6 +212,43 @@ export function SettingsView() {
           label={t('includeMicrophone')}
           hint="Tắt = chỉ nghe âm thanh hệ thống (Zoom/Meet/YouTube). Mặc định tắt."
         />
+        {settings.includeMicrophone && (
+          <div className="field-grid mic-fields">
+            <label className="field">
+              <span>Thiết bị micro</span>
+              <select
+                value={settings.micDevice}
+                onFocus={() => void useAppStore.getState().loadMicDevices()}
+                onChange={(e) => setSettings({ micDevice: e.target.value })}
+              >
+                <option value="">
+                  Mặc định hệ thống{micDeviceName !== '' ? ` (${micDeviceName})` : ''}
+                </option>
+                {micDevices.map((device) => (
+                  <option key={device} value={device}>{device}</option>
+                ))}
+              </select>
+              <small>Đổi thiết bị thì bấm Dừng rồi Bắt đầu lại để áp dụng.</small>
+            </label>
+            {micVolume !== null && (
+              <label className="field">
+                <span>Âm lượng micro ({micVolume}%)</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={micVolume}
+                  onChange={(e) => {
+                    const volume = Number(e.target.value);
+                    setMicVolume(volume);
+                    void invokeSafe('set_mic_volume', { volume });
+                  }}
+                />
+                <small>Chỉnh mức thu của micro đang chọn trong macOS.</small>
+              </label>
+            )}
+          </div>
+        )}
         <Toggle
           checked={settings.fallbackToMicrophone}
           onChange={(fallbackToMicrophone) => setSettings({ fallbackToMicrophone })}

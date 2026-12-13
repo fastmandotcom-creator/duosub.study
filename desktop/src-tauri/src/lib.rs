@@ -111,6 +111,8 @@ pub fn run() {
             bridge::restart_bridge,
             commands::bridge_request,
             commands::http_text,
+            commands::mic_volume,
+            commands::set_mic_volume,
             phone_audio::start_phone_audio,
             phone_audio::stop_phone_audio,
             phone_audio::phone_audio_running,

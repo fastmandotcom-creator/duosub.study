@@ -54,25 +54,41 @@ public class MainActivity extends Activity {
                 .replaceAll("/+$", "");
         new Thread(() -> {
             boolean ok;
+            boolean listening = false;
             try {
                 java.net.HttpURLConnection connection = (java.net.HttpURLConnection)
                         new java.net.URL(target + "/health").openConnection();
                 connection.setConnectTimeout(1500);
                 connection.setReadTimeout(1500);
                 ok = connection.getResponseCode() == 200;
+                if (ok) {
+                    // Reachable is not the same as "the Mac is listening to this phone".
+                    String body = new java.util.Scanner(connection.getInputStream(),
+                            "UTF-8").useDelimiter("\\A").next();
+                    org.json.JSONObject session = new org.json.JSONObject(body).optJSONObject("session");
+                    org.json.JSONArray sources = session == null ? null : session.optJSONArray("sources");
+                    for (int i = 0; sources != null && i < sources.length(); i++) {
+                        if ("phone".equals(sources.optString(i))) {
+                            listening = true;
+                        }
+                    }
+                }
                 connection.disconnect();
             } catch (Exception error) {
                 ok = false;
             }
             final boolean reachable = ok;
+            final boolean heard = listening;
             runOnUiThread(() -> {
                 if (bridgeState == null) {
                     return;
                 }
-                bridgeState.setText(reachable
-                        ? "● Máy tính: kết nối tốt"
-                        : "● Máy tính: không tới được " + target);
-                bridgeState.setTextColor(reachable ? 0xFF16A34A : 0xFFDC2626);
+                bridgeState.setText(!reachable
+                        ? "● Máy tính: không tới được " + target
+                        : heard
+                                ? "● Máy tính đang nghe điện thoại"
+                                : "● Máy tính kết nối, chưa bật nghe điện thoại");
+                bridgeState.setTextColor(reachable ? (heard ? 0xFF16A34A : 0xFFB45309) : 0xFFDC2626);
             });
         }).start();
     }
@@ -251,7 +267,12 @@ public class MainActivity extends Activity {
         testBridgeConnection(bridgeUrl.getText().toString().trim());
     }
 
-    /** GET /health off the UI thread so a first-time user can verify the bridge address. */
+    /**
+     * GET /health off the UI thread so a first-time user can verify the bridge address.
+     * Reachability and "the Mac is listening to this phone" are different things: the bridge
+     * answers /health even when the session has no phone source, which used to read as
+     * "kết nối tốt" and made people think the phone was being heard.
+     */
     private void testBridgeConnection(String base) {
         status.setText("Đang kiểm tra " + base + " …");
         new Thread(() -> {
@@ -262,9 +283,25 @@ public class MainActivity extends Activity {
                 connection.setConnectTimeout(3000);
                 connection.setReadTimeout(3000);
                 int code = connection.getResponseCode();
-                message = code == 200
-                        ? "Kết nối tốt tới máy tính: " + base
-                        : "Máy tính trả lời HTTP " + code + " tại " + base;
+                if (code == 200) {
+                    String body = new java.util.Scanner(connection.getInputStream(),
+                            "UTF-8").useDelimiter("\\A").next();
+                    org.json.JSONObject session = new org.json.JSONObject(body).optJSONObject("session");
+                    boolean listening = false;
+                    if (session != null) {
+                        org.json.JSONArray sources = session.optJSONArray("sources");
+                        for (int i = 0; sources != null && i < sources.length(); i++) {
+                            if ("phone".equals(sources.optString(i))) {
+                                listening = true;
+                            }
+                        }
+                    }
+                    message = listening
+                            ? "Máy tính đang nghe điện thoại: " + base
+                            : "Đã kết nối máy tính, nhưng Mac chưa bật nghe điện thoại (" + base + ").";
+                } else {
+                    message = "Máy tính trả lời HTTP " + code + " tại " + base;
+                }
                 connection.disconnect();
             } catch (Exception error) {
                 message = "Không kết nối được tới máy tính (" + base + "): " + error.getMessage();

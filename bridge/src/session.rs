@@ -525,6 +525,9 @@ pub struct LiveSession {
     pub segment_count: Arc<AtomicU64>,
     /// Stable warning codes from session start (degraded sources), surfaced via status + start reply.
     pub warnings: Vec<String>,
+    /// Audio streams this session opened (`system`, `phone`, `microphone`): clients use it to
+    /// tell "connected" from "actually being heard".
+    pub sources: Vec<String>,
     session: Option<PipelineSessions>,
     /// Raw-PCM capture threads (capture-only mode); joined on stop.
     capture_handles: Vec<std::thread::JoinHandle<()>>,
@@ -574,6 +577,7 @@ impl LiveSession {
             language: Some(self.language.clone()),
             segment_count: self.segment_count.load(Ordering::Relaxed),
             warnings: self.warnings.clone(),
+            sources: self.sources.clone(),
         }
     }
 }
@@ -698,6 +702,7 @@ pub fn start_session(
         language,
         segment_count: counter,
         warnings,
+        sources: stream_names,
         session: Some(session),
         capture_handles: Vec::new(),
     })
@@ -777,6 +782,7 @@ pub fn start_capture_session(
         language: "capture".to_owned(),
         segment_count: counter,
         warnings,
+        sources: stream_names,
         session: None,
         capture_handles: handles,
     })

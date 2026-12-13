@@ -147,6 +147,9 @@ pub struct SessionStatus {
     pub segment_count: u64,
     /// Stable warning codes for degraded-but-running sessions (e.g. `microphone-unavailable`).
     pub warnings: Vec<String>,
+    /// Audio streams the session is listening to (`system`, `phone`, `microphone`).
+    #[serde(default)]
+    pub sources: Vec<String>,
 }
 
 /// `GET /events?since=<seq>` response (poll fallback). `oldest_in_ring`/`latest_seq` let a

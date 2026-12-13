@@ -46,7 +46,7 @@ export function LiveView() {
   }, [rows.length]);
 
   const visible = rows.slice(-60);
-  const permissionDenied = health?.system_audio === 'denied' && capabilities.permissionPane;
+  const permissionDenied = settings.includeSystem && health?.system_audio === 'denied' && capabilities.permissionPane;
   const install = installHintFor(host);
   // Friendly names instead of the raw bridge model ids ("sense-voice" → "SenseVoice").
   const modelLabel =
@@ -126,34 +126,49 @@ export function LiveView() {
       ))}
 
       <div className="source-bar">
-        <span
-          className={`source-pill ${sessionActive ? 'on' : ''}`}
-          title={sessionActive ? 'Âm thanh hệ thống đang được nghe' : 'Bật phụ đề để bắt đầu nghe âm thanh hệ thống'}
+        <button
+          className={`source-pill ${settings.includeSystem ? 'on' : ''}`}
+          onClick={() => setSettings({ includeSystem: !settings.includeSystem })}
+          title={
+            settings.includeSystem
+              ? 'Đang nghe âm thanh phát trên máy này (họp, video, trình duyệt)'
+              : 'Bật để nghe âm thanh phát trên máy này'
+          }
+          aria-pressed={settings.includeSystem}
         >
           <i className="source-dot" /> Hệ thống
-        </span>
+        </button>
         <button
           className={`source-pill ${settings.includeMicrophone ? 'on' : ''}`}
           onClick={() => setSettings({ includeMicrophone: !settings.includeMicrophone })}
           title="Bật/tắt micro của bạn (khởi động lại phiên nếu đang chạy)"
+          aria-pressed={settings.includeMicrophone}
         >
           <i className="source-dot" /> Mic
         </button>
         <button
-          className={`source-pill ${lastPhoneAt > 0 ? 'on' : ''} ${pairOpen ? 'open' : ''}`}
-          onClick={() => setPairOpen((open) => !open)}
+          className={`source-pill ${settings.includePhone ? 'on' : ''} ${pairOpen ? 'open' : ''}`}
+          onClick={() => {
+            const next = !settings.includePhone;
+            setSettings({ includePhone: next });
+            // Turning the phone on is also the moment the user needs QR / USB / Wi-Fi.
+            setPairOpen(next);
+          }}
           title={
-            lastPhoneAt > 0
-              ? 'Điện thoại đã gửi phụ đề trong phiên này'
-              : 'Ghép nối điện thoại: quét QR qua Wi-Fi hoặc dùng cáp USB'
+            settings.includePhone
+              ? lastPhoneAt > 0
+                ? 'Điện thoại đang được nghe và đã gửi phụ đề trong phiên này'
+                : 'Đang nghe điện thoại — bấm để tắt và xem lại tuỳ chọn ghép nối'
+              : 'Bật để nghe âm thanh từ điện thoại (QR, Wi-Fi hoặc cáp USB)'
           }
-          aria-expanded={pairOpen}
+          aria-pressed={settings.includePhone}
+          aria-expanded={pairOpen && settings.includePhone}
         >
           <i className="source-dot" /> Điện thoại
         </button>
       </div>
 
-      {pairOpen && (
+      {pairOpen && settings.includePhone && (
         <div className="pair-popover">
           <div className="pair-popover-head">
             <strong>Ghép nối điện thoại</strong>

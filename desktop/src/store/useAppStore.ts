@@ -38,6 +38,10 @@ export interface Settings {
   keepHistory: boolean;
   /** Include your own voice. Off by default: this system listens to the meeting/system audio. */
   includeMicrophone: boolean;
+  /** Listen to this machine's own audio (meetings, videos, browser). On by default. */
+  includeSystem: boolean;
+  /** Accept audio pushed by the phone companion. On by default; free when no phone connects. */
+  includePhone: boolean;
   /** Fall back to microphone-only when system audio is temporarily unavailable. Opt-in. */
   fallbackToMicrophone: boolean;
   /** Bind the bridge to 0.0.0.0 so a phone on the same Wi-Fi can pair over the LAN. */
@@ -122,11 +126,13 @@ export const DEFAULT_SETTINGS: Settings = {
   fontSize: 18,
   keepHistory: false,
   includeMicrophone: false,
+  includeSystem: true,
+  includePhone: true,
   fallbackToMicrophone: false,
   pairingLan: false,
 };
 
-const APP_VERSION = '1.3.10';
+const APP_VERSION = '1.3.11';
 const STREAM_KEY = 'duosub.desktop.v1';
 
 /** Before the native shell answers, the UA is the only host hint available. */
@@ -312,11 +318,20 @@ export const useAppStore = create<AppState>()(
 
         setSettings: (patch) => {
           const before = get().settings;
-          const settings = { ...before, ...patch };
-          set({ settings, lastError: '' });
+          let settings = { ...before, ...patch };
+          if (!settings.includeSystem && !settings.includePhone && !settings.includeMicrophone) {
+            // Never send an empty source list: the bridge reads it as "everything available".
+            // Keep the machine's audio on and say why the click did not stick.
+            settings = { ...settings, includeSystem: true };
+            set({ settings, lastError: translate(settings.locale, 'needOneSource') });
+          } else {
+            set({ settings, lastError: '' });
+          }
           const sourcesChanged =
-            (patch.includeMicrophone !== undefined && patch.includeMicrophone !== before.includeMicrophone) ||
-            (patch.fallbackToMicrophone !== undefined && patch.fallbackToMicrophone !== before.fallbackToMicrophone);
+            settings.includeSystem !== before.includeSystem ||
+            settings.includePhone !== before.includePhone ||
+            settings.includeMicrophone !== before.includeMicrophone ||
+            settings.fallbackToMicrophone !== before.fallbackToMicrophone;
           if (sourcesChanged && get().sessionActive) {
             // The bridge only reads `sources` at session start; restart so flipping the toggle
             // takes effect immediately instead of silently keeping the old stream.
@@ -450,7 +465,7 @@ export const useAppStore = create<AppState>()(
             } catch {
               throw new BridgeCallError(translate(state.settings.locale, 'bridgeMissing'));
             }
-            if (health.system_audio === 'denied') {
+            if (state.settings.includeSystem && health.system_audio === 'denied') {
               throw new BridgeCallError(translate(state.settings.locale, 'permissionNeeded'));
             }
             if (!(await client.claimOwner())) {
@@ -477,12 +492,16 @@ export const useAppStore = create<AppState>()(
               set({ warnings: [translate(state.settings.locale, 'familyAutoRouted')] });
             }
 
-            // Default = system audio. The microphone is never included unless the user opts
-            // in. The phone is always attached so its MediaProjection audio is accepted
-            // whenever it connects (an idle phone stream costs nothing). An empty sources
-            // list means "everything available" on the bridge, so pin it explicitly.
-            const requestedSources: string[] = ['system', 'phone'];
+            // Only the sources the user picked. System audio is the default; the phone is
+            // accepted whenever it connects; the microphone is strictly opt-in. Never send an
+            // empty list: the bridge reads that as "everything available".
+            const requestedSources: string[] = [];
+            if (state.settings.includeSystem) requestedSources.push('system');
+            if (state.settings.includePhone) requestedSources.push('phone');
             if (state.settings.includeMicrophone) requestedSources.push('microphone');
+            if (requestedSources.length === 0) {
+              throw new BridgeCallError(translate(state.settings.locale, 'needOneSource'));
+            }
             let result: StartResult;
             try {
               result = await client.startSession({
@@ -629,6 +648,9 @@ export const useAppStore = create<AppState>()(
               // silently behind the user's back.
               desiredSession = false;
               set({ sessionActive: false, sessionId: '' });
+              // A stop that did not come from our own Stop button (another client, bridge error)
+              // must not leave stale captions floating on screen.
+              void get().setOverlayVisible(false);
               break;
             case 'error':
               set({ lastError: event.message });

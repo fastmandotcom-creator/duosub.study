@@ -113,18 +113,21 @@ describe('useAppStore external caption ingest', () => {
  */
 describe('useAppStore session recovery after a bridge restart', () => {
   let startCalls = 0;
+  let startBodies: Array<{ sources?: string[] }> = [];
 
   beforeEach(() => {
     FakeEventSource.instances = [];
     startCalls = 0;
+    startBodies = [];
     vi.stubGlobal('EventSource', FakeEventSource);
     vi.stubGlobal(
       'fetch',
-      vi.fn((input: RequestInfo | URL) => {
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
         const path = new URL(String(input)).pathname;
         if (path === '/health') return Promise.resolve(jsonResponse(HEALTH));
         if (path === '/sessions/start') {
           startCalls += 1;
+          startBodies.push(init?.body ? JSON.parse(String(init.body)) : {});
           return Promise.resolve(
             jsonResponse({ started: true, sessionId: `session-${startCalls}`, warnings: [] }),
           );
@@ -149,6 +152,9 @@ describe('useAppStore session recovery after a bridge restart', () => {
         bridgeToken: '',
         language: 'auto',
         overlayEnabled: false,
+        includeSystem: true,
+        includePhone: true,
+        includeMicrophone: false,
       },
       lastSeq: 0,
       rows: [],
@@ -192,5 +198,31 @@ describe('useAppStore session recovery after a bridge restart', () => {
     await new Promise((resolve) => setTimeout(resolve, 25));
     expect(startCalls).toBe(1);
     expect(useAppStore.getState().sessionActive).toBe(false);
+  });
+
+  it('asks the bridge only for the sources the user selected', async () => {
+    useAppStore.getState().setSettings({ includePhone: false });
+    await useAppStore.getState().start();
+    expect(startBodies.at(-1)?.sources).toEqual(['system']);
+
+    await useAppStore.getState().stop();
+    useAppStore.getState().setSettings({ includeSystem: false, includePhone: true });
+    await useAppStore.getState().start();
+    expect(startBodies.at(-1)?.sources).toEqual(['phone']);
+  });
+
+  it('refuses to turn off the last audio source', () => {
+    useAppStore.getState().setSettings({ includeSystem: false, includePhone: false, includeMicrophone: false });
+    expect(useAppStore.getState().settings.includeSystem).toBe(true);
+    expect(useAppStore.getState().lastError).toBe('Cần ít nhất một nguồn âm thanh.');
+  });
+
+  it('restarts a running session when a source is toggled', async () => {
+    await useAppStore.getState().start();
+    expect(startCalls).toBe(1);
+
+    useAppStore.getState().setSettings({ includePhone: false });
+    await vi.waitFor(() => expect(startCalls).toBe(2));
+    expect(startBodies.at(-1)?.sources).toEqual(['system']);
   });
 });

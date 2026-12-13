@@ -130,6 +130,11 @@ export function PairPhonePanel() {
             Dành cho app chặn ghi âm thanh (Brave, Chrome…): phát toàn bộ âm thanh điện thoại trên
             Mac qua adb + scrcpy. Loa điện thoại sẽ tắt trong lúc lấy. Cần USB debugging.
           </small>
+          {!settings.includeSystem && (
+            <small className="muted">
+              Đường USB được Mac thu như âm thanh hệ thống — bật “Hệ thống” ở thanh nguồn để nghe được.
+            </small>
+          )}
           {phoneAudioError !== '' && <div className="alert info">{phoneAudioError}</div>}
         </div>
       )}

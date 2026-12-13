@@ -217,6 +217,18 @@ describe('useAppStore session recovery after a bridge restart', () => {
     expect(useAppStore.getState().lastError).toBe('Cần ít nhất một nguồn âm thanh.');
   });
 
+  it('treats choosing the Mic as "only my microphone"', () => {
+    useAppStore.getState().setSettings({ includeSystem: true, includePhone: true, includeMicrophone: false });
+    useAppStore.getState().toggleMicrophone();
+    let s = useAppStore.getState().settings;
+    expect([s.includeSystem, s.includePhone, s.includeMicrophone]).toEqual([false, false, true]);
+
+    // Turning it off again must never leave zero sources: the Mac audio comes back.
+    useAppStore.getState().toggleMicrophone();
+    s = useAppStore.getState().settings;
+    expect([s.includeSystem, s.includePhone, s.includeMicrophone]).toEqual([true, false, false]);
+  });
+
   it('restarts a running session when a source is toggled', async () => {
     await useAppStore.getState().start();
     expect(startCalls).toBe(1);

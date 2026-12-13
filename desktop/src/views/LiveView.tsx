@@ -29,6 +29,7 @@ export function LiveView() {
   const micLevel = useAppStore((s) => s.micLevel);
   const micActive = useAppStore((s) => s.micActive);
   const refreshMicLevel = useAppStore((s) => s.refreshMicLevel);
+  const toggleMicrophone = useAppStore((s) => s.toggleMicrophone);
   const setSettings = useAppStore((s) => s.setSettings);
   const settings = useAppStore((s) => s.settings);
   const host = useAppStore((s) => s.host);
@@ -207,8 +208,8 @@ export function LiveView() {
         <span className="source-sep" aria-hidden="true" />
         <button
           className={`source-pill ${settings.includeMicrophone ? 'on' : ''}`}
-          onClick={() => setSettings({ includeMicrophone: !settings.includeMicrophone })}
-          title="Micro của máy tính này (không phải micro điện thoại). Khởi động lại phiên nếu đang chạy."
+          onClick={() => toggleMicrophone()}
+          title="Chỉ nghe micro của máy tính này (tắt máy và điện thoại). Bật lại nguồn khác nếu muốn kết hợp."
           aria-pressed={settings.includeMicrophone}
         >
           <i className="source-dot" /> {thisMic}

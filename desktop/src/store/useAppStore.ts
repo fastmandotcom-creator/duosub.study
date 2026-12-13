@@ -118,6 +118,8 @@ export interface AppState {
   togglePhoneUsb: () => Promise<void>;
   refreshMicLevel: () => Promise<void>;
   loadMicDevices: () => Promise<void>;
+  /** Mic chip: selecting it means "only my microphone"; re-enabling a source combines them. */
+  toggleMicrophone: () => void;
   addVocabulary: (entry: Omit<VocabularyEntry, 'id'>) => void;
   updateVocabulary: (id: string, patch: Partial<VocabularyEntry>) => void;
   deleteVocabulary: (id: string) => void;
@@ -154,7 +156,7 @@ export const DEFAULT_SETTINGS: Settings = {
   pairingLan: false,
 };
 
-const APP_VERSION = '1.3.24';
+const APP_VERSION = '1.3.25';
 const STREAM_KEY = 'duosub.desktop.v1';
 
 /** Before the native shell answers, the UA is the only host hint available. */
@@ -809,6 +811,16 @@ export const useAppStore = create<AppState>()(
           } catch {
             set({ micDevices: [] });
           }
+        },
+
+        toggleMicrophone: () => {
+          if (get().settings.includeMicrophone) {
+            get().setSettings({ includeMicrophone: false });
+            return;
+          }
+          // Choosing the Mic is an intent: "only my microphone". Re-enabling another source
+          // afterwards is a deliberate combination, not an accident.
+          get().setSettings({ includeMicrophone: true, includeSystem: false, includePhone: false });
         },
 
         addVocabulary: (entry) => {

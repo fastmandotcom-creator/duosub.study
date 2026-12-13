@@ -157,7 +157,7 @@ export const DEFAULT_SETTINGS: Settings = {
   pairingLan: false,
 };
 
-const APP_VERSION = '1.3.27';
+const APP_VERSION = '1.3.28';
 const STREAM_KEY = 'duosub.desktop.v1';
 
 /** Before the native shell answers, the UA is the only host hint available. */
@@ -638,6 +638,27 @@ export const useAppStore = create<AppState>()(
             }, 10_000);
             if (get().settings.overlayEnabled) await get().setOverlayVisible(true);
           } catch (error) {
+            // 409 = the bridge already runs a session (started from the tray, another client,
+            // or before a UI state loss). Adopt it instead of showing a dead-end error.
+            if (error instanceof BridgeCallError && error.status === 409) {
+              try {
+                const health = await client.health();
+                const running = health.session;
+                if (running?.active === true) {
+                  desiredSession = true;
+                  set({
+                    health,
+                    connection: 'online',
+                    lastError: '',
+                    sessionActive: true,
+                    sessionId: running.session_id ?? '',
+                  });
+                  return;
+                }
+              } catch {
+                // fall through to the normal error path
+              }
+            }
             const message = error instanceof Error ? error.message : String(error);
             set({ lastError: message, connection: 'error' });
             // Retries are handled by the health poll's self-heal path (every 15s, no upper limit).
@@ -727,15 +748,18 @@ export const useAppStore = create<AppState>()(
               // OLD sessions and would make a stopped session look alive, disabling auto-recovery.
               // Only our own successful start() call sets sessionActive=true.
               break;
-            case 'session_stopped':
-              // Honest UI: the bridge stopped the session. Show the Start button; never restart
-              // silently behind the user's back.
+            case 'session_stopped': {
+              const current = get().sessionId;
+              // A source toggle restarts the session; the stop of the PREVIOUS one can arrive
+              // after the new one started and used to clear the fresh session's state.
+              if (current !== '' && event.session_id !== current) break;
               desiredSession = false;
               set({ sessionActive: false, sessionId: '' });
               // A stop that did not come from our own Stop button (another client, bridge error)
               // must not leave stale captions floating on screen.
               void get().setOverlayVisible(false);
               break;
+            }
             case 'error':
               set({ lastError: event.message });
               break;

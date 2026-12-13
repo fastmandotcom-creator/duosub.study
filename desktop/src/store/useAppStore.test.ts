@@ -237,4 +237,48 @@ describe('useAppStore session recovery after a bridge restart', () => {
     await vi.waitFor(() => expect(startCalls).toBe(2));
     expect(startBodies.at(-1)?.sources).toEqual(['system']);
   });
+
+  it('ignores a stop event from the previous session after a restart', () => {
+    useAppStore.setState({ sessionActive: true, sessionId: 'new-session', lastSeq: 0 });
+    const stopped = (seq: number, sessionId: string) =>
+      ({ seq, ts: 1, kind: 'session_stopped', session_id: sessionId, segment_count: 2 }) as BridgeEvent;
+    useAppStore.getState().handleEvent(stopped(1, 'old-session'));
+    expect(useAppStore.getState().sessionActive).toBe(true);
+    useAppStore.getState().handleEvent(stopped(2, 'new-session'));
+    expect(useAppStore.getState().sessionActive).toBe(false);
+  });
+
+  it('adopts a session that already runs on the bridge instead of erroring (409)', async () => {
+    const running = {
+      ...HEALTH,
+      session: { active: true, session_id: 'adopted-session', language: 'en', segment_count: 3, warnings: [] },
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const path = new URL(String(input)).pathname;
+        if (path === '/health') return Promise.resolve(jsonResponse(running));
+        if (path === '/sessions/start') {
+          return Promise.resolve(jsonResponse({ error: 'a session is already running or starting' }, 409));
+        }
+        if (path === '/models/select') {
+          return Promise.resolve(
+            jsonResponse({
+              selected: true,
+              family: 'whisper-medium',
+              model_id: 'whisper-medium',
+              supported_languages: HEALTH.supported_languages,
+            }),
+          );
+        }
+        return Promise.resolve(jsonResponse({ ok: true }));
+      }),
+    );
+
+    await useAppStore.getState().start();
+    const state = useAppStore.getState();
+    expect(state.lastError).toBe('');
+    expect(state.sessionActive).toBe(true);
+    expect(state.sessionId).toBe('adopted-session');
+  });
 });

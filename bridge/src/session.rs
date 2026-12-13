@@ -291,6 +291,18 @@ fn explicitly_requested(requested: &[String], source: &str) -> bool {
 /// Opened audio streams plus the warning codes for sources that degraded (never silent).
 type OpenedStreams = (Vec<(Box<dyn AudioSource>, AudioSourceKind)>, Vec<String>);
 
+/// Open streams → the names clients see in `session_started` and the start reply.
+fn stream_name(kind: &AudioSourceKind, source_name: &str) -> String {
+    match kind {
+        AudioSourceKind::Microphone => "microphone".to_owned(),
+        // The phone has its own kind now; older builds reported it as a System stream.
+        AudioSourceKind::Phone => "phone".to_owned(),
+        AudioSourceKind::System if source_name == "phone" => "phone".to_owned(),
+        AudioSourceKind::System => "system".to_owned(),
+        _ => "other".to_owned(),
+    }
+}
+
 /// Per-stream audio sources the bridge knows how to open, tagged with their source kind.
 /// Both streams share one engine (the session's shared transcriber), so mic + system get a single
 /// coherent language and rolling context — the app's dual-stream design.
@@ -601,13 +613,7 @@ pub fn start_session(
     let (streams, warnings) = open_streams(&req.sources)?;
     let stream_names: Vec<String> = streams
         .iter()
-        .map(|(source, kind)| match kind {
-            AudioSourceKind::Microphone => "microphone".to_owned(),
-            // The phone source rides the System kind but must report its real origin.
-            AudioSourceKind::System if source.info().name == "phone" => "phone".to_owned(),
-            AudioSourceKind::System => "system".to_owned(),
-            _ => "other".to_owned(),
-        })
+        .map(|(source, kind)| stream_name(kind, &source.info().name))
         .collect();
 
     let session_id = uuid::Uuid::now_v7().to_string();
@@ -696,13 +702,7 @@ pub fn start_capture_session(
     let (streams, warnings) = open_streams(&req.sources)?;
     let stream_names: Vec<String> = streams
         .iter()
-        .map(|(source, kind)| match kind {
-            AudioSourceKind::Microphone => "microphone".to_owned(),
-            // The phone source rides the System kind but must report its real origin.
-            AudioSourceKind::System if source.info().name == "phone" => "phone".to_owned(),
-            AudioSourceKind::System => "system".to_owned(),
-            _ => "other".to_owned(),
-        })
+        .map(|(source, kind)| stream_name(kind, &source.info().name))
         .collect();
 
     let session_id = uuid::Uuid::now_v7().to_string();
@@ -1255,5 +1255,14 @@ mod phone_source_tests {
         let tail = source.next_frame().expect("tail").expect("remaining audio");
         assert_eq!(tail.samples.len(), 400);
         assert!(source.next_frame().expect("end of stream").is_none());
+    }
+
+    #[test]
+    fn phone_stream_is_named_phone_not_other() {
+        assert_eq!(stream_name(&AudioSourceKind::Phone, "phone"), "phone");
+        // Pre-Phone builds reported the phone as a System stream; keep that mapping working.
+        assert_eq!(stream_name(&AudioSourceKind::System, "phone"), "phone");
+        assert_eq!(stream_name(&AudioSourceKind::System, "system"), "system");
+        assert_eq!(stream_name(&AudioSourceKind::Microphone, "microphone"), "microphone");
     }
 }

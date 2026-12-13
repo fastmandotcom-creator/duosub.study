@@ -229,6 +229,20 @@ describe('useAppStore session recovery after a bridge restart', () => {
     expect([s.includeSystem, s.includePhone, s.includeMicrophone]).toEqual([true, false, false]);
   });
 
+  it('never mixes the Mic with the Mac or phone sources', () => {
+    // Mic on, then pick another source: the Mic gives way.
+    useAppStore.getState().setSettings({ includeSystem: false, includePhone: false, includeMicrophone: true });
+    useAppStore.getState().setSettings({ includeSystem: true });
+    let s = useAppStore.getState().settings;
+    expect([s.includeSystem, s.includePhone, s.includeMicrophone]).toEqual([true, false, false]);
+
+    // Another source on, then pick the Mic: the others give way.
+    useAppStore.getState().setSettings({ includePhone: true });
+    useAppStore.getState().setSettings({ includeMicrophone: true });
+    s = useAppStore.getState().settings;
+    expect([s.includeSystem, s.includePhone, s.includeMicrophone]).toEqual([false, false, true]);
+  });
+
   it('restarts a running session when a source is toggled', async () => {
     await useAppStore.getState().start();
     expect(startCalls).toBe(1);

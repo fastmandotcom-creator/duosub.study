@@ -156,7 +156,7 @@ export const DEFAULT_SETTINGS: Settings = {
   pairingLan: false,
 };
 
-const APP_VERSION = '1.3.25';
+const APP_VERSION = '1.3.26';
 const STREAM_KEY = 'duosub.desktop.v1';
 
 /** Before the native shell answers, the UA is the only host hint available. */
@@ -397,6 +397,14 @@ export const useAppStore = create<AppState>()(
         setSettings: (patch) => {
           const before = get().settings;
           let settings = { ...before, ...patch };
+          // The Mic is exclusive: it is never mixed with the Mac or phone sources. Whichever
+          // side the user just touched wins, so the last click is always what they asked for.
+          if (settings.includeMicrophone && (settings.includeSystem || settings.includePhone)) {
+            settings =
+              patch.includeMicrophone === true
+                ? { ...settings, includeSystem: false, includePhone: false }
+                : { ...settings, includeMicrophone: false };
+          }
           if (!settings.includeSystem && !settings.includePhone && !settings.includeMicrophone) {
             // Never send an empty source list: the bridge reads it as "everything available".
             // Keep the machine's audio on and say why the click did not stick.

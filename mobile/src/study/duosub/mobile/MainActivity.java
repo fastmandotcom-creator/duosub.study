@@ -151,7 +151,7 @@ public class MainActivity extends Activity {
             TextView steps = new TextView(this);
             steps.setText(
                     "1. Ghép nối với máy tính: trên Mac mở Cài đặt → Ghép nối điện thoại rồi quét QR, hoặc nhập địa chỉ.\n"
-                            + "2. Bật trợ năng (Accessibility) cho DuoSub Mobile để hiện overlay phụ đề nổi.\n"
+                            + "2. (Tuỳ chọn) Bật trợ năng cho DuoSub Mobile nếu muốn thấy overlay phụ đề nổi ngay trên điện thoại.\n"
                             + "3. Bấm “Bắt đầu chia sẻ âm thanh” và đồng ý quyền ghi âm thanh.");
             steps.setTextColor(0xFF1F2937);
             steps.setPadding(0, (int) (6 * density), 0, (int) (6 * density));
@@ -204,22 +204,23 @@ public class MainActivity extends Activity {
         });
         root.addView(targetSpinner);
 
-        Button save = new Button(this);
-        save.setText("Lưu");
-        save.setAllCaps(false);
-        save.setOnClickListener(v -> {
-            prefs.edit()
-                    .putString(CaptionService.KEY_BRIDGE, bridgeUrl.getText().toString().trim())
-                    .apply();
-            status.setText("Đã lưu.");
+        bridgeUrl.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {
+            }
+
+            public void onTextChanged(CharSequence s, int a, int b, int c) {
+            }
+
+            public void afterTextChanged(android.text.Editable s) {
+                prefs.edit().putString(CaptionService.KEY_BRIDGE, s.toString().trim()).apply();
+            }
         });
-        root.addView(save);
 
         Button testConnection = new Button(this);
         testConnection.setText("Kiểm tra kết nối tới máy tính");
         testConnection.setAllCaps(false);
-        testConnection.setOnClickListener(v -> testBridgeConnection(
-                prefs.getString(CaptionService.KEY_BRIDGE, CaptionService.DEFAULT_BRIDGE)));
+        testConnection.setOnClickListener(v ->
+                testBridgeConnection(bridgeUrl.getText().toString().trim()));
         root.addView(testConnection);
 
         Button openAccessibility = new Button(this);
@@ -241,6 +242,7 @@ public class MainActivity extends Activity {
         scroll.addView(root);
         setContentView(scroll);
         handlePairing(getIntent());
+        testBridgeConnection(bridgeUrl.getText().toString().trim());
     }
 
     /** GET /health off the UI thread so a first-time user can verify the bridge address. */

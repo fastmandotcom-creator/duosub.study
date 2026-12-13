@@ -8,9 +8,10 @@ import {
   type CaptionRow,
   type TranslationState,
 } from '../caption/captionEngine';
-import { emitSafe, invokeSafe } from '../platform/tauri';
+import { emitSafe, invokeOrError, invokeSafe, isTauri } from '../platform/tauri';
 import { translate, type Locale } from '../i18n';
 import { capabilitiesFor, defaultFamilyFor, detectHostOS, type HostCapabilities, type HostOS } from '../platform/os';
+import { phoneUsbAction } from '../phone/usbAudio';
 import { CloudTranslator, NoopTranslator } from '../translation/cloudTranslator';
 import { GoogleTranslator } from '../translation/googleTranslator';
 import { resolveTranslationProvider } from '../translation/policy';
@@ -79,6 +80,12 @@ export interface AppState {
   overlayVisible: boolean;
   /** Wall-clock ms of the last caption that arrived from the phone producer (0 = never). */
   lastPhoneAt: number;
+  /** USB phone serial currently visible to adb, or null. */
+  phoneUsbDevice: string | null;
+  /** scrcpy is forwarding the phone's audio into this machine. */
+  phoneUsbAudio: boolean;
+  phoneUsbBusy: boolean;
+  phoneUsbError: string;
   version: string;
   host: HostOS;
   capabilities: HostCapabilities;
@@ -97,6 +104,8 @@ export interface AppState {
   openPermissionSettings: () => Promise<void>;
   setOverlayVisible: (visible: boolean) => Promise<void>;
   toggleOverlay: () => Promise<void>;
+  refreshPhoneUsb: () => Promise<void>;
+  togglePhoneUsb: () => Promise<void>;
   addVocabulary: (entry: Omit<VocabularyEntry, 'id'>) => void;
   updateVocabulary: (id: string, patch: Partial<VocabularyEntry>) => void;
   deleteVocabulary: (id: string) => void;
@@ -132,7 +141,7 @@ export const DEFAULT_SETTINGS: Settings = {
   pairingLan: false,
 };
 
-const APP_VERSION = '1.3.17';
+const APP_VERSION = '1.3.18';
 const STREAM_KEY = 'duosub.desktop.v1';
 
 /** Before the native shell answers, the UA is the only host hint available. */
@@ -161,6 +170,13 @@ let resumeAttempts = 0;
 const MAX_RESUME_ATTEMPTS = 3;
 /** Consecutive health polls that report no session while the UI still shows one. */
 let sessionMissingStreak = 0;
+/** Polls adb/scrcpy so USB phone audio can start and stop by itself. */
+let phoneUsbTimer: ReturnType<typeof setInterval> | null = null;
+/** Device the user stopped by hand: no auto-start again until it is unplugged. */
+let phoneUsbSuppressedFor: string | null = null;
+/** Ticks without a caption session; USB audio stops only after a short grace period so a
+ * source toggle (which restarts the session) does not mute/unmute the phone. */
+let phoneUsbIdleTicks = 0;
 
 
 function buildTranslator(settings: Settings): Translator | null {
@@ -197,6 +213,34 @@ export const useAppStore = create<AppState>()(
           showSource: state.settings.showSource,
           fontSize: state.settings.fontSize,
         });
+      };
+
+      const startPhoneUsb = async (): Promise<void> => {
+        set({ phoneUsbBusy: true, phoneUsbError: '' });
+        try {
+          if (!get().sessionActive) await get().start();
+          const { value, error } = await invokeOrError<string>('start_phone_audio');
+          if (value === 'started' || value === 'running') {
+            set({ phoneUsbAudio: true });
+          } else {
+            set({
+              phoneUsbError:
+                error || 'Không bật được âm thanh USB. Kiểm tra scrcpy, adb và USB debugging.',
+            });
+          }
+        } finally {
+          set({ phoneUsbBusy: false });
+        }
+      };
+
+      const stopPhoneUsb = async (): Promise<void> => {
+        set({ phoneUsbBusy: true });
+        try {
+          await invokeSafe('stop_phone_audio');
+          set({ phoneUsbAudio: false });
+        } finally {
+          set({ phoneUsbBusy: false });
+        }
       };
 
       const resumeSession = () => {
@@ -268,6 +312,10 @@ export const useAppStore = create<AppState>()(
         sessions: [],
         overlayVisible: false,
         lastPhoneAt: 0,
+        phoneUsbDevice: null,
+        phoneUsbAudio: false,
+        phoneUsbBusy: false,
+        phoneUsbError: '',
         version: APP_VERSION,
         host: INITIAL_HOST,
         capabilities: capabilitiesFor(INITIAL_HOST),
@@ -299,6 +347,8 @@ export const useAppStore = create<AppState>()(
           void get().refreshHealth();
           // SSE onopen already flips the pill to online; health only needs a slow safety poll.
           healthTimer = setInterval(() => void get().refreshHealth(), 10_000);
+          // USB audio follows the cable and the session: plugged in → forwarded, no taps.
+          phoneUsbTimer = setInterval(() => void get().refreshPhoneUsb(), 3000);
           // Mirrored from the native side: tray / hotkeys ask the webview to change state.
           void import('../platform/tauri').then(({ listenSafe }) => {
             void listenSafe< string>('duosub:toggle-overlay', () => void get().toggleOverlay());
@@ -337,6 +387,8 @@ export const useAppStore = create<AppState>()(
             // takes effect immediately instead of silently keeping the old stream.
             void get().stop().then(() => get().start());
           }
+          // Turning the phone back on is a fresh intent: allow USB audio to start again.
+          if (patch.includePhone === true && before.includePhone === false) phoneUsbSuppressedFor = null;
           if (
             patch.bridgeUrl !== undefined ||
             patch.bridgeToken !== undefined
@@ -685,6 +737,36 @@ export const useAppStore = create<AppState>()(
           await get().setOverlayVisible(!get().overlayVisible);
         },
 
+        refreshPhoneUsb: async () => {
+          if (!isTauri()) return;
+          const device = (await invokeSafe<string | null>('phone_usb_device')) ?? null;
+          const running = Boolean(await invokeSafe<boolean>('phone_audio_running'));
+          // Unplugging starts a new cable session: a manual stop only lasts until then.
+          if (device === null) phoneUsbSuppressedFor = null;
+          phoneUsbIdleTicks = get().sessionActive ? 0 : phoneUsbIdleTicks + 1;
+          set({ phoneUsbDevice: device, phoneUsbAudio: running });
+          const action = phoneUsbAction({
+            device,
+            running,
+            includePhone: get().settings.includePhone,
+            // Short grace period: a source toggle restarts the session for a moment.
+            sessionActive: get().sessionActive || phoneUsbIdleTicks < 2,
+            busy: get().phoneUsbBusy,
+            suppressedFor: phoneUsbSuppressedFor,
+          });
+          if (action === 'start') await startPhoneUsb();
+          else if (action === 'stop') await stopPhoneUsb();
+        },
+
+        togglePhoneUsb: async () => {
+          if (get().phoneUsbAudio) {
+            phoneUsbSuppressedFor = get().phoneUsbDevice;
+            await stopPhoneUsb();
+          } else {
+            await startPhoneUsb();
+          }
+        },
+
         addVocabulary: (entry) => {
           set({ vocabulary: [...get().vocabulary, { ...entry, id: id() }] });
         },
@@ -775,6 +857,8 @@ export function bootstrapApp(): void {
 /** Stops every background loop. Used in tests and when the webview is torn down. */
 export function disposeApp(): void {
   if (healthTimer !== null) clearInterval(healthTimer);
+  if (phoneUsbTimer !== null) clearInterval(phoneUsbTimer);
+  phoneUsbTimer = null;
   unsubscribeStream?.();
   unsubscribeStream = null;
   if (leaseTimer !== null) clearInterval(leaseTimer);

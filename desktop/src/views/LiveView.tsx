@@ -25,6 +25,7 @@ export function LiveView() {
   const warnings = useAppStore((s) => s.warnings);
   const overlayVisible = useAppStore((s) => s.overlayVisible);
   const lastPhoneAt = useAppStore((s) => s.lastPhoneAt);
+  const phoneUsbAudio = useAppStore((s) => s.phoneUsbAudio);
   const setSettings = useAppStore((s) => s.setSettings);
   const settings = useAppStore((s) => s.settings);
   const host = useAppStore((s) => s.host);
@@ -153,8 +154,12 @@ export function LiveView() {
           className={`source-pill ${sourceMode === 'phone' ? 'on' : ''}`}
           onClick={() => chooseSourceMode('phone')}
           title={
-            lastPhoneAt > 0
-              ? 'Điện thoại đang được nghe và đã gửi phụ đề trong phiên này'
+            sourceMode === 'phone' || sourceMode === 'both'
+              ? phoneUsbAudio
+                ? 'Đang lấy âm thanh điện thoại qua USB (loa điện thoại tắt)'
+                : lastPhoneAt > 0
+                  ? 'Điện thoại đang được nghe và đã gửi phụ đề trong phiên này'
+                  : 'Âm thanh từ điện thoại (QR, Wi-Fi hoặc cáp USB)'
               : 'Âm thanh từ điện thoại (QR, Wi-Fi hoặc cáp USB)'
           }
           aria-pressed={sourceMode === 'phone'}

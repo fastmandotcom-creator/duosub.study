@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-import { invokeOrError, invokeSafe, isTauri } from '../platform/tauri';
+import { invokeSafe, isTauri } from '../platform/tauri';
 import { useAppStore } from '../store/useAppStore';
 import { PairingQr } from './PairingQr';
 
@@ -12,63 +12,16 @@ import { PairingQr } from './PairingQr';
 export function PairPhonePanel() {
   const settings = useAppStore((s) => s.settings);
   const setPairingLan = useAppStore((s) => s.setPairingLan);
+  const usbDevice = useAppStore((s) => s.phoneUsbDevice);
+  const phoneAudio = useAppStore((s) => s.phoneUsbAudio);
+  const phoneAudioBusy = useAppStore((s) => s.phoneUsbBusy);
+  const phoneAudioError = useAppStore((s) => s.phoneUsbError);
+  const togglePhoneAudio = useAppStore((s) => s.togglePhoneUsb);
   const [lanIp, setLanIp] = useState<string | null>(null);
-  const [phoneAudio, setPhoneAudio] = useState(false);
-  const [phoneAudioBusy, setPhoneAudioBusy] = useState(false);
-  const [phoneAudioError, setPhoneAudioError] = useState('');
-  const [usbDevice, setUsbDevice] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!isTauri()) return;
-    const check = () =>
-      void invokeSafe<string | null>('phone_usb_device').then((device) => setUsbDevice(device ?? null));
-    check();
-    const timer = setInterval(check, 3000);
-    return () => clearInterval(timer);
-  }, []);
 
   useEffect(() => {
     void invokeSafe<string | null>('lan_ip').then((ip) => setLanIp(ip));
   }, []);
-
-  useEffect(() => {
-    void invokeSafe<boolean>('phone_audio_running').then((running) => setPhoneAudio(Boolean(running)));
-  }, []);
-
-  // scrcpy can stop on its own (unplugged cable, adb died): reflect that instead of lying.
-  useEffect(() => {
-    if (!phoneAudio) return;
-    const timer = setInterval(() => {
-      void invokeSafe<boolean>('phone_audio_running').then((running) => {
-        if (!running) setPhoneAudio(false);
-      });
-    }, 2000);
-    return () => clearInterval(timer);
-  }, [phoneAudio]);
-
-  async function togglePhoneAudio() {
-    setPhoneAudioBusy(true);
-    setPhoneAudioError('');
-    try {
-      if (phoneAudio) {
-        await invokeSafe('stop_phone_audio');
-        setPhoneAudio(false);
-        return;
-      }
-      if (!useAppStore.getState().sessionActive) {
-        // The audio is captioned by the normal system-audio session.
-        await useAppStore.getState().start();
-      }
-      const { value, error } = await invokeOrError<string>('start_phone_audio');
-      if (value === 'started' || value === 'running') {
-        setPhoneAudio(true);
-      } else {
-        setPhoneAudioError(error || 'Không bật được. Kiểm tra scrcpy, adb và USB debugging.');
-      }
-    } finally {
-      setPhoneAudioBusy(false);
-    }
-  }
 
   const port = (() => {
     try {
@@ -133,6 +86,7 @@ export function PairPhonePanel() {
           <small className="muted">
             Dành cho app chặn ghi âm thanh (Brave, Chrome…): phát toàn bộ âm thanh điện thoại trên
             Mac qua adb + scrcpy. Loa điện thoại sẽ tắt trong lúc lấy. Cần USB debugging.
+            Tự bật khi cắm cáp lúc đang chạy phụ đề; bấm Dừng sẽ tắt cho tới khi rút cáp.
           </small>
           {!settings.includeSystem && (
             <small className="muted">

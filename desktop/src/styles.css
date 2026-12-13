@@ -110,8 +110,8 @@ input[type='range'] { padding: 0; accent-color: var(--accent); }
 
 /* ---------- captions ---------- */
 .caption-list {
-  background: var(--panel); border: 1px solid var(--line); border-radius: 14px; min-height: 320px;
-  max-height: calc(100vh - 260px); overflow-y: auto; padding: 8px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 14px; min-height: 120px;
+  flex: 1 1 auto; overflow-y: auto; padding: 8px;
 }
 .caption-row { padding: 13px 16px; border-radius: 10px; border-left: 3px solid transparent; }
 .caption-row:nth-child(odd) { background: #151923; }
@@ -199,6 +199,25 @@ input[type='range'] { padding: 0; accent-color: var(--accent); }
 .compact-tabs button.active { background: var(--accent-dim); color: var(--accent); font-weight: 650; }
 .compact-content { flex: 1; overflow-y: auto; padding: 14px; }
 .compact-content .view { max-width: none; margin: 0; padding: 0; }
+/* Live is a fixed frame: only the caption list scrolls, so there is exactly one scrollbar. */
+.compact-content.live { overflow: hidden; display: flex; flex-direction: column; }
+.compact-content.live .live-view { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+/* Subtle overlay-style scrollbars even when macOS is set to always show them. */
+.caption-list::-webkit-scrollbar,
+.compact-content::-webkit-scrollbar,
+.pair-popover::-webkit-scrollbar { width: 8px; }
+.caption-list::-webkit-scrollbar-thumb,
+.compact-content::-webkit-scrollbar-thumb,
+.pair-popover::-webkit-scrollbar-thumb { background: #ffffff24; border-radius: 999px; }
+.caption-list::-webkit-scrollbar-track,
+.compact-content::-webkit-scrollbar-track,
+.pair-popover::-webkit-scrollbar-track { background: transparent; }
+.caption-jump {
+  position: sticky; bottom: 6px; width: fit-content; margin-left: auto;
+  display: flex; align-items: center; gap: 4px; padding: 6px 12px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--panel-2); color: var(--text);
+  font-size: 12px; cursor: pointer; box-shadow: 0 4px 14px #0007;
+}
 
 /* ---------- caption source bar ---------- */
 .source-bar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
@@ -213,7 +232,7 @@ button.source-pill { cursor: pointer; }
 button.source-pill:hover { color: var(--text); border-color: var(--muted); }
 .source-pill.open { color: var(--text); border-color: var(--muted); }
 .source-pill.on { color: var(--text); border-color: var(--accent); background: var(--accent-dim); }
-.pair-popover { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 12px 14px; margin-bottom: 10px; }
+.pair-popover { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 12px 14px; margin-bottom: 10px; max-height: 45vh; overflow-y: auto; }
 .pair-popover-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
 .pair-toggle { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 4px 0; cursor: pointer; }
 .pair-toggle input { accent-color: var(--accent); }

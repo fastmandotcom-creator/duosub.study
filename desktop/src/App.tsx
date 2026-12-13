@@ -167,7 +167,7 @@ export default function App() {
           </button>
         ))}
       </nav>
-      <main className="compact-content">
+      <main className={`compact-content ${view === 'live' ? 'live' : ''}`}>
         {view === 'live' && <LiveView />}
         {view === 'history' && <HistoryView />}
         {view === 'settings' && <SettingsView />}

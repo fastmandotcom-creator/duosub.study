@@ -38,12 +38,31 @@ export function LiveView() {
   const setView = useAppStore((s) => s.setView);
   const listRef = useRef<HTMLDivElement>(null);
   const [pairOpen, setPairOpen] = useState(false);
+  // Follow the newest caption, but pause as soon as the user scrolls up (big-tech pattern:
+  // never yank the list while someone is reading, offer 'Mới nhất' instead).
+  const stickRef = useRef(true);
+  const [stickToBottom, setStickToBottom] = useState(true);
   const t = (key: Parameters<typeof translate>[1]) => translate(settings.locale, key);
 
   useEffect(() => {
     const list = listRef.current;
+    if (list !== null && stickRef.current) list.scrollTop = list.scrollHeight;
+  }, [rows.length, interimText]);
+
+  const onListScroll = () => {
+    const list = listRef.current;
+    if (list === null) return;
+    const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 48;
+    stickRef.current = atBottom;
+    if (atBottom !== stickToBottom) setStickToBottom(atBottom);
+  };
+
+  const jumpToLatest = () => {
+    stickRef.current = true;
+    setStickToBottom(true);
+    const list = listRef.current;
     if (list !== null) list.scrollTop = list.scrollHeight;
-  }, [rows.length]);
+  };
 
   const visible = rows.slice(-60);
   const permissionDenied = settings.includeSystem && health?.system_audio === 'denied' && capabilities.permissionPane;
@@ -203,13 +222,7 @@ export function LiveView() {
         </div>
       )}
 
-      <div className="caption-list" ref={listRef}>
-        {interimText !== '' && (
-          <article className="caption-row interim">
-            <div className="caption-meta"><span className="badge live">partial</span></div>
-            <div className="caption-source">{interimText}</div>
-          </article>
-        )}
+      <div className="caption-list" ref={listRef} onScroll={onListScroll}>
         {visible.length === 0 && interimText === '' ? (
           <div className="empty-state">
             <div className="empty-icon">◉</div>
@@ -242,6 +255,17 @@ export function LiveView() {
               </div>
             </article>
           ))
+        )}
+        {/* The live partial stays at the BOTTOM, where the eye already is: at the top it was
+            pushed out of view as soon as the list scrolled. */}
+        {interimText !== '' && (
+          <article className="caption-row interim">
+            <div className="caption-meta"><span className="badge live">partial</span></div>
+            <div className="caption-source">{interimText}</div>
+          </article>
+        )}
+        {!stickToBottom && (
+          <button className="caption-jump" onClick={jumpToLatest}>↓ Mới nhất</button>
         )}
       </div>
       <footer className="view-footer">

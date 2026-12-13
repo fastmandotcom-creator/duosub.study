@@ -151,13 +151,14 @@ public class MainActivity extends Activity {
             TextView steps = new TextView(this);
             steps.setText(
                     "1. Ghép nối với máy tính: trên Mac mở Cài đặt → Ghép nối điện thoại rồi quét QR, hoặc nhập địa chỉ.\n"
-                            + "2. Bật Accessibility cho DuoSub Mobile để hiện overlay phụ đề nổi.\n"
-                            + "3. Bấm “Bắt đầu stream app audio” và đồng ý quyền ghi âm thanh.");
+                            + "2. Bật trợ năng (Accessibility) cho DuoSub Mobile để hiện overlay phụ đề nổi.\n"
+                            + "3. Bấm “Bắt đầu chia sẻ âm thanh” và đồng ý quyền ghi âm thanh.");
             steps.setTextColor(0xFF1F2937);
             steps.setPadding(0, (int) (6 * density), 0, (int) (6 * density));
             card.addView(steps);
             Button understood = new Button(this);
             understood.setText("Đã hiểu");
+            understood.setAllCaps(false);
             understood.setOnClickListener(v -> {
                 prefs.edit().putBoolean(KEY_ONBOARDED, true).apply();
                 card.setVisibility(View.GONE);
@@ -205,6 +206,7 @@ public class MainActivity extends Activity {
 
         Button save = new Button(this);
         save.setText("Lưu");
+        save.setAllCaps(false);
         save.setOnClickListener(v -> {
             prefs.edit()
                     .putString(CaptionService.KEY_BRIDGE, bridgeUrl.getText().toString().trim())
@@ -215,17 +217,20 @@ public class MainActivity extends Activity {
 
         Button testConnection = new Button(this);
         testConnection.setText("Kiểm tra kết nối tới máy tính");
+        testConnection.setAllCaps(false);
         testConnection.setOnClickListener(v -> testBridgeConnection(
                 prefs.getString(CaptionService.KEY_BRIDGE, CaptionService.DEFAULT_BRIDGE)));
         root.addView(testConnection);
 
         Button openAccessibility = new Button(this);
-        openAccessibility.setText("Mở Accessibility settings");
+        openAccessibility.setText("Mở cài đặt trợ năng");
+        openAccessibility.setAllCaps(false);
         openAccessibility.setOnClickListener(v ->
                 startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         root.addView(openAccessibility);
 
         projectionButton = new Button(this);
+        projectionButton.setAllCaps(false);
         projectionButton.setOnClickListener(v -> toggleProjection());
         root.addView(projectionButton);
 
@@ -266,7 +271,7 @@ public class MainActivity extends Activity {
         if (AudioCaptureService.RUNNING.get()) {
             startService(new Intent(this, AudioCaptureService.class)
                     .setAction(AudioCaptureService.ACTION_STOP));
-            status.setText("Đã dừng stream app audio.");
+            status.setText("Đã dừng chia sẻ âm thanh.");
             syncProjectionButton();
             return;
         }
@@ -287,9 +292,9 @@ public class MainActivity extends Activity {
                         .putExtra(AudioCaptureService.EXTRA_RESULT_CODE, resultCode)
                         .putExtra(AudioCaptureService.EXTRA_DATA, data);
                 startForegroundService(service);
-                status.setText("Đang stream app audio sang Mac…");
+                status.setText("Đang chia sẻ âm thanh sang Mac…");
                 if (!accessibilityEnabled()) {
-                    Toast.makeText(this, "Bật Accessibility để thấy phụ đề trên điện thoại.",
+                    Toast.makeText(this, "Bật trợ năng để thấy phụ đề trên điện thoại.",
                             Toast.LENGTH_LONG).show();
                 }
             }
@@ -301,8 +306,8 @@ public class MainActivity extends Activity {
 
     private void syncProjectionButton() {
         projectionButton.setText(AudioCaptureService.RUNNING.get()
-                ? "Dừng stream app audio (MediaProjection)"
-                : "Bắt đầu stream app audio (MediaProjection)");
+                ? "Dừng chia sẻ âm thanh"
+                : "Bắt đầu chia sẻ âm thanh");
     }
 
     @Override
@@ -315,10 +320,10 @@ public class MainActivity extends Activity {
         // Coming back from the Accessibility settings: say plainly whether the service is on.
         if (status != null) {
             if (!accessibilityEnabled()) {
-                status.setText("Accessibility CHƯA bật cho DuoSub Mobile — bấm “Mở Accessibility settings”.");
+                status.setText("Chưa bật trợ năng cho DuoSub Mobile — bấm “Mở cài đặt trợ năng”.");
             } else if (status.getText().length() == 0
-                    || status.getText().toString().startsWith("Accessibility CHƯA bật")) {
-                status.setText("Accessibility đã bật.");
+                    || status.getText().toString().startsWith("Chưa bật trợ năng")) {
+                status.setText("Trợ năng đã bật.");
             }
         }
     }

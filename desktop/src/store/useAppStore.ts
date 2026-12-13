@@ -43,6 +43,8 @@ export interface Settings {
   includeSystem: boolean;
   /** Accept audio pushed by the phone companion. On by default; free when no phone connects. */
   includePhone: boolean;
+  /** Accept the phone's microphone (call mode) as its own signal. */
+  includePhoneMic: boolean;
   /** Input device for the microphone source. Empty = the system default. */
   micDevice: string;
   /** Fall back to microphone-only when system audio is temporarily unavailable. Opt-in. */
@@ -118,8 +120,6 @@ export interface AppState {
   togglePhoneUsb: () => Promise<void>;
   refreshMicLevel: () => Promise<void>;
   loadMicDevices: () => Promise<void>;
-  /** Mic chip: selecting it means "only my microphone"; re-enabling a source combines them. */
-  toggleMicrophone: () => void;
   addVocabulary: (entry: Omit<VocabularyEntry, 'id'>) => void;
   updateVocabulary: (id: string, patch: Partial<VocabularyEntry>) => void;
   deleteVocabulary: (id: string) => void;
@@ -151,12 +151,13 @@ export const DEFAULT_SETTINGS: Settings = {
   includeMicrophone: false,
   includeSystem: true,
   includePhone: true,
+  includePhoneMic: false,
   micDevice: '',
   fallbackToMicrophone: false,
   pairingLan: false,
 };
 
-const APP_VERSION = '1.3.26';
+const APP_VERSION = '1.3.27';
 const STREAM_KEY = 'duosub.desktop.v1';
 
 /** Before the native shell answers, the UA is the only host hint available. */
@@ -397,14 +398,6 @@ export const useAppStore = create<AppState>()(
         setSettings: (patch) => {
           const before = get().settings;
           let settings = { ...before, ...patch };
-          // The Mic is exclusive: it is never mixed with the Mac or phone sources. Whichever
-          // side the user just touched wins, so the last click is always what they asked for.
-          if (settings.includeMicrophone && (settings.includeSystem || settings.includePhone)) {
-            settings =
-              patch.includeMicrophone === true
-                ? { ...settings, includeSystem: false, includePhone: false }
-                : { ...settings, includeMicrophone: false };
-          }
           if (!settings.includeSystem && !settings.includePhone && !settings.includeMicrophone) {
             // Never send an empty source list: the bridge reads it as "everything available".
             // Keep the machine's audio on and say why the click did not stick.
@@ -416,6 +409,7 @@ export const useAppStore = create<AppState>()(
           const sourcesChanged =
             settings.includeSystem !== before.includeSystem ||
             settings.includePhone !== before.includePhone ||
+            settings.includePhoneMic !== before.includePhoneMic ||
             settings.includeMicrophone !== before.includeMicrophone ||
             settings.fallbackToMicrophone !== before.fallbackToMicrophone;
           if (sourcesChanged && get().sessionActive) {
@@ -586,6 +580,7 @@ export const useAppStore = create<AppState>()(
             const requestedSources: string[] = [];
             if (state.settings.includeSystem) requestedSources.push('system');
             if (state.settings.includePhone) requestedSources.push('phone');
+            if (state.settings.includePhoneMic) requestedSources.push('phone-mic');
             if (state.settings.includeMicrophone) requestedSources.push('microphone');
             if (requestedSources.length === 0) {
               throw new BridgeCallError(translate(state.settings.locale, 'needOneSource'));
@@ -821,15 +816,6 @@ export const useAppStore = create<AppState>()(
           }
         },
 
-        toggleMicrophone: () => {
-          if (get().settings.includeMicrophone) {
-            get().setSettings({ includeMicrophone: false });
-            return;
-          }
-          // Choosing the Mic is an intent: "only my microphone". Re-enabling another source
-          // afterwards is a deliberate combination, not an accident.
-          get().setSettings({ includeMicrophone: true, includeSystem: false, includePhone: false });
-        },
 
         addVocabulary: (entry) => {
           set({ vocabulary: [...get().vocabulary, { ...entry, id: id() }] });

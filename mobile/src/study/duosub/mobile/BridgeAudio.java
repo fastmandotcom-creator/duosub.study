@@ -25,7 +25,7 @@ public final class BridgeAudio {
      * Posts one PCM chunk. Returns the bridge's HTTP status, or -1 when the Mac is unreachable,
      * so the caller can tell the user why no captions appear instead of failing silently.
      */
-    static int post(String bridgeUrl, byte[] data, int length) {
+    static int post(String bridgeUrl, byte[] data, int length, String signal) {
         HttpURLConnection connection = null;
         try {
             URL url = new URL(bridgeUrl.replaceAll("/+$", "") + "/ingest/audio");
@@ -39,6 +39,7 @@ public final class BridgeAudio {
             JSONObject body = new JSONObject();
             body.put("audio_base64", Base64.encodeToString(data, 0, length, Base64.NO_WRAP));
             body.put("sample_rate", SAMPLE_RATE);
+            body.put("signal", signal);
 
             byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
             try (OutputStream out = connection.getOutputStream()) {

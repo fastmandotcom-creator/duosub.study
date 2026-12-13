@@ -176,7 +176,7 @@ public class AudioCaptureService extends Service {
                     peak = 0;
                 }
                 if (pcm.length > 0) {
-                    int code = BridgeAudio.post(bridgeUrl, pcm, pcm.length);
+                    int code = BridgeAudio.post(bridgeUrl, pcm, pcm.length, micMode ? "mic" : "playback");
                     reportIngest(code, bridgeUrl);
                     if (code == 409) {
                         // The desktop is not listening (phone source off, session stopped).

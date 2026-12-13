@@ -825,6 +825,9 @@ struct AudioIngestRequest {
     /// Defaults to the phone rate; any other rate is rejected instead of silently pitched.
     #[serde(default)]
     sample_rate: u32,
+    /// `playback` (what apps play) or `mic` (the phone's microphone). Old clients omit it.
+    #[serde(default)]
+    signal: Option<String>,
 }
 
 /// PCM16 little-endian → f32 samples in `[-1.0, 1.0]`. Pure, pinned by a test.
@@ -869,7 +872,17 @@ async fn ingest_audio(
     }
     let samples = pcm16le_to_f32(&bytes);
     let sample_count = samples.len();
-    match crate::session::push_phone_pcm(samples) {
+    let signal = match body.signal.as_deref() {
+        Some("mic") => crate::session::PhoneSignal::Mic,
+        Some(other) if other != "playback" => {
+            return json_error(
+                StatusCode::BAD_REQUEST,
+                "signal must be \"playback\" or \"mic\"",
+            )
+        }
+        _ => crate::session::PhoneSignal::Playback,
+    };
+    match crate::session::push_phone_pcm(samples, signal) {
         Ok(()) => json_ok(json!({ "accepted": true, "samples": sample_count })),
         Err(message) => json_error(StatusCode::CONFLICT, &message),
     }

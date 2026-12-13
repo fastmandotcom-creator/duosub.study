@@ -29,7 +29,6 @@ export function LiveView() {
   const micLevel = useAppStore((s) => s.micLevel);
   const micActive = useAppStore((s) => s.micActive);
   const refreshMicLevel = useAppStore((s) => s.refreshMicLevel);
-  const toggleMicrophone = useAppStore((s) => s.toggleMicrophone);
   const setSettings = useAppStore((s) => s.setSettings);
   const settings = useAppStore((s) => s.settings);
   const host = useAppStore((s) => s.host);
@@ -87,19 +86,6 @@ export function LiveView() {
   // One primary choice, like a device picker in a big-tech call app: this machine, the phone,
   // or both. Which underlying bridge sources it maps to stays an implementation detail.
   const thisMachine = host === 'macos' ? 'Máy Mac' : 'Máy tính';
-  // 'Mic' alone is ambiguous: the phone has a microphone too. This one is the computer's.
-  const thisMic = host === 'macos' ? 'Mic máy Mac' : 'Mic máy tính';
-  const sourceMode: 'mac' | 'phone' | 'both' =
-    settings.includeSystem && settings.includePhone
-      ? 'both'
-      : settings.includePhone
-        ? 'phone'
-        : 'mac';
-  const chooseSourceMode = (mode: 'mac' | 'phone' | 'both') => {
-    if (mode === 'mac') setSettings({ includeSystem: true, includePhone: false });
-    else if (mode === 'phone') setSettings({ includeSystem: false, includePhone: true });
-    else setSettings({ includeSystem: true, includePhone: true });
-  };
 
   return (
     <div className="view live-view">
@@ -173,66 +159,65 @@ export function LiveView() {
 
       <div className="source-bar">
         <span className="source-label">Nghe từ</span>
-        <button
-          className={`source-pill ${sourceMode === 'mac' ? 'on' : ''}`}
-          onClick={() => chooseSourceMode('mac')}
-          title="Âm thanh phát trên máy tính này (họp, video, trình duyệt)"
-          aria-pressed={sourceMode === 'mac'}
-        >
-          <i className="source-dot" /> {thisMachine}
-        </button>
-        <button
-          className={`source-pill ${sourceMode === 'phone' ? 'on' : ''}`}
-          onClick={() => chooseSourceMode('phone')}
-          title={
-            sourceMode === 'phone' || sourceMode === 'both'
-              ? phoneUsbAudio
+        <div className="source-device">
+          <span className="device-name">{thisMachine}</span>
+          <button
+            className={`source-pill ${settings.includeSystem ? 'on' : ''}`}
+            onClick={() => setSettings({ includeSystem: !settings.includeSystem })}
+            title="Âm thanh phát trên máy tính này (họp, video, trình duyệt)"
+            aria-pressed={settings.includeSystem}
+          >
+            <i className="source-dot" /> Âm thanh
+          </button>
+          <button
+            className={`source-pill ${settings.includeMicrophone ? 'on' : ''}`}
+            onClick={() => setSettings({ includeMicrophone: !settings.includeMicrophone })}
+            title="Micro của máy tính này (không phải micro điện thoại)"
+            aria-pressed={settings.includeMicrophone}
+          >
+            <i className="source-dot" /> Micro
+          </button>
+          {settings.includeMicrophone && (
+            <span
+              className={`mic-meter ${micActive ? 'active' : ''}`}
+              title={sessionActive ? 'Mức âm lượng micro máy Mac mà bridge đang thu' : 'Bấm Bắt đầu phụ đề để đo micro'}
+            >
+              <svg className="mic-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="9" y="3" width="6" height="11" rx="3" />
+                <path d="M6 11a6 6 0 0 0 12 0M12 17v4" fill="none" stroke="currentColor" strokeWidth="2" />
+              </svg>
+              <span className="mic-track">
+                <span className="mic-fill" style={{ width: `${Math.min(100, Math.round(micLevel * 140))}%` }} />
+              </span>
+              <small>{sessionActive ? (micActive ? 'đang thu' : 'chưa có tín hiệu') : 'bấm Bắt đầu'}</small>
+            </span>
+          )}
+        </div>
+        <div className="source-device">
+          <span className="device-name">Điện thoại</span>
+          <button
+            className={`source-pill ${settings.includePhone ? 'on' : ''}`}
+            onClick={() => setSettings({ includePhone: !settings.includePhone })}
+            title={
+              phoneUsbAudio
                 ? 'Đang lấy âm thanh điện thoại qua USB (loa điện thoại tắt)'
                 : lastPhoneAt > 0
-                  ? 'Điện thoại đang được nghe và đã gửi phụ đề trong phiên này'
-                  : 'Âm thanh từ điện thoại (QR, Wi-Fi hoặc cáp USB)'
-              : 'Âm thanh từ điện thoại (QR, Wi-Fi hoặc cáp USB)'
-          }
-          aria-pressed={sourceMode === 'phone'}
-        >
-          <i className="source-dot" /> Điện thoại
-        </button>
-        <button
-          className={`source-pill ${sourceMode === 'both' ? 'on' : ''}`}
-          onClick={() => chooseSourceMode('both')}
-          title="Nghe đồng thời máy tính và điện thoại"
-          aria-pressed={sourceMode === 'both'}
-        >
-          <i className="source-dot" /> Cả hai
-        </button>
-        <span className="source-sep" aria-hidden="true" />
-        <button
-          className={`source-pill ${settings.includeMicrophone ? 'on' : ''}`}
-          onClick={() => toggleMicrophone()}
-          title="Chỉ nghe micro của máy tính này (tắt máy và điện thoại). Bật lại nguồn khác nếu muốn kết hợp."
-          aria-pressed={settings.includeMicrophone}
-        >
-          <i className="source-dot" /> {thisMic}
-        </button>
-        {settings.includeMicrophone && (
-          <span
-            className={`mic-meter ${micActive ? 'active' : ''}`}
-            title={
-              sessionActive
-                ? 'Mức âm lượng micro máy Mac mà bridge đang thu'
-                : 'Bấm Bắt đầu phụ đề để đo micro'
+                  ? 'Điện thoại đang gửi phụ đề trong phiên này'
+                  : 'Âm thanh app phát trên điện thoại (QR, Wi-Fi hoặc USB)'
             }
+            aria-pressed={settings.includePhone}
           >
-            <svg className="mic-icon" viewBox="0 0 24 24" aria-hidden="true">
-              <rect x="9" y="3" width="6" height="11" rx="3" />
-              <path d="M6 11a6 6 0 0 0 12 0M12 17v4" fill="none" stroke="currentColor" strokeWidth="2" />
-            </svg>
-            <span className="mic-track">
-              <span className="mic-fill" style={{ width: `${Math.min(100, Math.round(micLevel * 140))}%` }} />
-            </span>
-            <small>{sessionActive ? (micActive ? 'đang thu' : 'chưa có tín hiệu') : 'bấm Bắt đầu'}</small>
-          </span>
-        )}
+            <i className="source-dot" /> Âm thanh
+          </button>
+          <button
+            className={`source-pill ${settings.includePhoneMic ? 'on' : ''}`}
+            onClick={() => setSettings({ includePhoneMic: !settings.includePhoneMic })}
+            title="Micro điện thoại (chế độ cuộc gọi trên app điện thoại)"
+            aria-pressed={settings.includePhoneMic}
+          >
+            <i className="source-dot" /> Micro
+          </button>
+        </div>
         <button
           className={`source-pill ${pairOpen ? 'open' : ''}`}
           onClick={() => setPairOpen((open) => !open)}

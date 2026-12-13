@@ -296,6 +296,7 @@ fn stream_name(kind: &AudioSourceKind, source_name: &str) -> String {
     match kind {
         AudioSourceKind::Microphone => "microphone".to_owned(),
         // The phone has its own kind now; older builds reported it as a System stream.
+        AudioSourceKind::Phone if source_name == "phone-mic" => "phone-mic".to_owned(),
         AudioSourceKind::Phone => "phone".to_owned(),
         AudioSourceKind::System if source_name == "phone" => "phone".to_owned(),
         AudioSourceKind::System => "system".to_owned(),
@@ -310,14 +311,19 @@ fn open_streams(requested: &[String], mic_device: Option<&str>) -> Result<Opened
     let want_mic = requested.is_empty() || requested.iter().any(|s| s == "microphone");
     let want_system = requested.is_empty() || requested.iter().any(|s| s == "system");
     // The phone is an explicit-only source: it has no audio until the companion app pushes
-    // some, so it must never be opened by a default "everything available" request.
+    // some, so it must never be opened by a default "everything available" request. Its app
+    // audio and its microphone are separate signals, like the Mac's.
     let want_phone = requested.iter().any(|s| s == "phone");
+    let want_phone_mic = requested.iter().any(|s| s == "phone-mic");
 
     let mut streams: Vec<(Box<dyn AudioSource>, AudioSourceKind)> = Vec::new();
     let mut warnings: Vec<String> = Vec::new();
 
     if want_phone {
-        streams.push((Box::new(open_phone_source()), AudioSourceKind::Phone));
+        streams.push((Box::new(open_phone_source(PhoneSignal::Playback)), AudioSourceKind::Phone));
+    }
+    if want_phone_mic {
+        streams.push((Box::new(open_phone_source(PhoneSignal::Mic)), AudioSourceKind::Phone));
     }
 
     // An EXPLICITLY requested source must either open or fail the session. Silently degrading
@@ -435,10 +441,37 @@ pub const PHONE_SAMPLE_RATE: u32 = 16_000;
 /// 100 ms frames keep the VAD cadence identical to the local capture sources.
 const PHONE_FRAME_SAMPLES: usize = 1_600;
 
+/// Which of the phone's two signals a chunk carries: what apps play, or the phone's mic.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PhoneSignal {
+    Playback,
+    Mic,
+}
+
+impl PhoneSignal {
+    /// Stable stream name clients see (`phone` / `phone-mic`).
+    pub fn stream_name(self) -> &'static str {
+        match self {
+            PhoneSignal::Playback => "phone",
+            PhoneSignal::Mic => "phone-mic",
+        }
+    }
+}
+
 #[derive(Default)]
 struct PhoneHub {
-    /// Present while a session owns a phone source; dropped on stop to end the stream.
-    tx: Option<mpsc::Sender<Vec<f32>>>,
+    /// Present while a session owns that phone signal; dropped on stop to end the stream.
+    playback: Option<mpsc::Sender<Vec<f32>>>,
+    mic: Option<mpsc::Sender<Vec<f32>>>,
+}
+
+impl PhoneHub {
+    fn slot(&mut self, signal: PhoneSignal) -> &mut Option<mpsc::Sender<Vec<f32>>> {
+        match signal {
+            PhoneSignal::Playback => &mut self.playback,
+            PhoneSignal::Mic => &mut self.mic,
+        }
+    }
 }
 
 static PHONE_HUB: OnceLock<Mutex<PhoneHub>> = OnceLock::new();
@@ -447,17 +480,18 @@ fn phone_hub() -> &'static Mutex<PhoneHub> {
     PHONE_HUB.get_or_init(|| Mutex::new(PhoneHub::default()))
 }
 
-/// Push PCM samples (f32, mono, 16 kHz) into the running phone source.
-pub fn push_phone_pcm(samples: Vec<f32>) -> std::result::Result<(), String> {
-    let hub = phone_hub().lock().unwrap();
-    match &hub.tx {
+/// Push PCM samples (f32, mono, 16 kHz) into the running phone source for that signal.
+pub fn push_phone_pcm(samples: Vec<f32>, signal: PhoneSignal) -> std::result::Result<(), String> {
+    let mut hub = phone_hub().lock().unwrap();
+    match hub.slot(signal) {
         Some(tx) => tx
             .send(samples)
             .map_err(|_| "phone audio session is not running".to_owned()),
-        None => Err(
-            "no phone audio session is running - start one with POST /sessions/start {\"sources\":[\"phone\"]}"
-                .to_owned(),
-        ),
+        None => Err(format!(
+            "the phone's {} is not being listened to - start a session with sources [\"{}\"]",
+            if signal == PhoneSignal::Mic { "microphone" } else { "app audio" },
+            signal.stream_name()
+        )),
     }
 }
 
@@ -466,13 +500,14 @@ struct PhoneAudioSource {
     rx: mpsc::Receiver<Vec<f32>>,
     pending: Vec<f32>,
     timestamp: Duration,
+    signal: PhoneSignal,
 }
 
 impl AudioSource for PhoneAudioSource {
     fn info(&self) -> AudioSourceInfo {
         AudioSourceInfo {
-            kind: AudioSourceKind::System,
-            name: "phone".to_owned(),
+            kind: AudioSourceKind::Phone,
+            name: self.signal.stream_name().to_owned(),
         }
     }
 
@@ -503,19 +538,22 @@ impl AudioSource for PhoneAudioSource {
 }
 
 /// Register a fresh channel for this session and return its source.
-fn open_phone_source() -> PhoneAudioSource {
+fn open_phone_source(signal: PhoneSignal) -> PhoneAudioSource {
     let (tx, rx) = mpsc::channel();
-    phone_hub().lock().unwrap().tx = Some(tx);
+    *phone_hub().lock().unwrap().slot(signal) = Some(tx);
     PhoneAudioSource {
         rx,
         pending: Vec::new(),
         timestamp: Duration::ZERO,
+        signal,
     }
 }
 
-/// Drop the ingest sender so a blocked source ends instead of hanging the stop/join path.
+/// Drop the ingest senders so a blocked source ends instead of hanging the stop/join path.
 fn close_phone_source() {
-    phone_hub().lock().unwrap().tx = None;
+    let mut hub = phone_hub().lock().unwrap();
+    hub.playback = None;
+    hub.mic = None;
 }
 
 /// A started live session and its pipeline handle.
@@ -1313,8 +1351,8 @@ mod phone_source_tests {
 
     #[test]
     fn phone_source_emits_16k_frames_from_ingest() {
-        let mut source = open_phone_source();
-        push_phone_pcm(vec![0.25; 2_000]).expect("hub is open");
+        let mut source = open_phone_source(PhoneSignal::Playback);
+        push_phone_pcm(vec![0.25; 2_000], PhoneSignal::Playback).expect("hub is open");
         let first = source.next_frame().expect("frame").expect("some audio");
         assert_eq!(first.samples.len(), PHONE_FRAME_SAMPLES);
         assert_eq!(first.sample_rate, PHONE_SAMPLE_RATE);
@@ -1323,6 +1361,22 @@ mod phone_source_tests {
         let tail = source.next_frame().expect("tail").expect("remaining audio");
         assert_eq!(tail.samples.len(), 400);
         assert!(source.next_frame().expect("end of stream").is_none());
+    }
+
+    #[test]
+    fn phone_app_audio_and_mic_are_separate_signals() {
+        // Both signals can be open at once, and each gets its own stream name.
+        assert_eq!(PhoneSignal::Playback.stream_name(), "phone");
+        assert_eq!(PhoneSignal::Mic.stream_name(), "phone-mic");
+        let mut playback = open_phone_source(PhoneSignal::Playback);
+        let mut mic = open_phone_source(PhoneSignal::Mic);
+        push_phone_pcm(vec![0.25; 2_000], PhoneSignal::Playback).expect("playback open");
+        push_phone_pcm(vec![0.5; 2_000], PhoneSignal::Mic).expect("mic open");
+        let from_playback = playback.next_frame().expect("frame").expect("audio");
+        let from_mic = mic.next_frame().expect("frame").expect("audio");
+        assert!(from_playback.samples.iter().all(|s| (*s - 0.25).abs() < 1e-6));
+        assert!(from_mic.samples.iter().all(|s| (*s - 0.5).abs() < 1e-6));
+        close_phone_source();
     }
 
     #[test]

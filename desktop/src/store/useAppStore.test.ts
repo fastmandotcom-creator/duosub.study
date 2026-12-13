@@ -154,6 +154,7 @@ describe('useAppStore session recovery after a bridge restart', () => {
         overlayEnabled: false,
         includeSystem: true,
         includePhone: true,
+        includePhoneMic: false,
         includeMicrophone: false,
       },
       lastSeq: 0,
@@ -217,30 +218,15 @@ describe('useAppStore session recovery after a bridge restart', () => {
     expect(useAppStore.getState().lastError).toBe('Cần ít nhất một nguồn âm thanh.');
   });
 
-  it('treats choosing the Mic as "only my microphone"', () => {
-    useAppStore.getState().setSettings({ includeSystem: true, includePhone: true, includeMicrophone: false });
-    useAppStore.getState().toggleMicrophone();
-    let s = useAppStore.getState().settings;
-    expect([s.includeSystem, s.includePhone, s.includeMicrophone]).toEqual([false, false, true]);
-
-    // Turning it off again must never leave zero sources: the Mac audio comes back.
-    useAppStore.getState().toggleMicrophone();
-    s = useAppStore.getState().settings;
-    expect([s.includeSystem, s.includePhone, s.includeMicrophone]).toEqual([true, false, false]);
-  });
-
-  it('never mixes the Mic with the Mac or phone sources', () => {
-    // Mic on, then pick another source: the Mic gives way.
-    useAppStore.getState().setSettings({ includeSystem: false, includePhone: false, includeMicrophone: true });
-    useAppStore.getState().setSettings({ includeSystem: true });
-    let s = useAppStore.getState().settings;
-    expect([s.includeSystem, s.includePhone, s.includeMicrophone]).toEqual([true, false, false]);
-
-    // Another source on, then pick the Mic: the others give way.
-    useAppStore.getState().setSettings({ includePhone: true });
-    useAppStore.getState().setSettings({ includeMicrophone: true });
-    s = useAppStore.getState().settings;
-    expect([s.includeSystem, s.includePhone, s.includeMicrophone]).toEqual([false, false, true]);
+  it('sends exactly the four signals selected in the matrix', async () => {
+    useAppStore.getState().setSettings({
+      includeSystem: true,
+      includePhone: true,
+      includePhoneMic: true,
+      includeMicrophone: true,
+    });
+    await useAppStore.getState().start();
+    expect(startBodies.at(-1)?.sources).toEqual(['system', 'phone', 'phone-mic', 'microphone']);
   });
 
   it('restarts a running session when a source is toggled', async () => {

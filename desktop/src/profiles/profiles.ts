@@ -17,7 +17,7 @@ export const DEFAULT_PROFILES: Profile[] = [
     id: 'default',
     name: 'Mặc định',
     matchApps: [],
-    language: 'auto',
+    language: 'en',
     family: 'apple-speech',
     translationProvider: 'gemini',
     targetLanguage: 'vi',

@@ -116,7 +116,9 @@ export interface AppState {
 export const DEFAULT_SETTINGS: Settings = {
   bridgeUrl: 'http://127.0.0.1:4499',
   bridgeToken: '',
-  language: 'auto',
+  // English first: meetings are mostly English. Any language stays one pick away, and the
+  // multilingual (Whisper) families still handle everything else.
+  language: 'en',
   family: 'apple-speech',
   targetLanguage: 'vi',
   // Translation is OPT-IN. The app's job is to show captions captured on this machine; cloud
@@ -138,7 +140,7 @@ export const DEFAULT_SETTINGS: Settings = {
   fallbackToMicrophone: false,
 };
 
-const APP_VERSION = '1.3.38';
+const APP_VERSION = '1.3.39';
 const STREAM_KEY = 'duosub.desktop.v1';
 
 /** Before the native shell answers, the UA is the only host hint available. */

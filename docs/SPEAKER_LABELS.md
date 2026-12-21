@@ -52,6 +52,23 @@ while keeping one translated row per utterance.
 | `WISP_LIVE_DIARIZE_MIN_NEW_SPEAKER_SECS` | min speech to mint a speaker (default 1.5) |
 | `WISP_VAD_MIN_SILENCE_SECS` | silence that closes an utterance (default 0.4) |
 
+## Measured latency (English, this Mac, system audio)
+
+Measured through the real bridge with a 16 s English conversation, Silero VAD,
+delay counted from the end of the spoken utterance to the committed final line:
+
+| ASR family | final after speech | partial cadence | speaker labels |
+|---|---|---|---|
+| SenseVoice, no diarization | median 0.78–0.89 s | ~0.2–0.3 s | no |
+| SenseVoice + diarization | median 1.2–1.4 s (p90 1.7 s) | ~0.2–0.3 s | yes |
+| Apple Speech | ~0.5–1.25 s | ~1 s chunks | no (engine limitation) |
+| Whisper medium + diarization | ~8 s, 5.4 s session start | ~6–7 s | yes |
+
+So speaker recognition costs roughly **0.3–0.5 s on the final line only**;
+partials (what the reader follows while someone speaks) are unchanged.
+Whisper medium is not viable for live English on this hardware; SenseVoice is
+the fast labelled option and Apple Speech the fastest unlabelled one.
+
 ## Honest limits
 
 - Overlapping speech is not separated: one utterance gets one label.

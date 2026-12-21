@@ -73,6 +73,12 @@ export function detectHostOS(bridgePlatform?: string | null, userAgent?: string)
 const APPLE_SPEECH_LANGUAGES = new Set(['en', 'zh', 'ja', 'ko', 'yue']);
 
 /**
+ * Languages the bridge's fast multilingual SenseVoice covers. Outside them it garbles text,
+ * so it is never a default there; inside them it beats a 900 MB Whisper download.
+ */
+const SENSE_VOICE_LANGUAGES = new Set(['en', 'zh', 'ja', 'ko', 'yue']);
+
+/**
  * ASR family a fresh install should start on: the lightest family that can transcribe the
  * person's own language. Apple Speech is macOS-only and covers a small locale set, so defaulting
  * to it blindly makes a Vietnamese Mac fail on its first session; the multilingual Whisper
@@ -82,6 +88,9 @@ const APPLE_SPEECH_LANGUAGES = new Set(['en', 'zh', 'ja', 'ko', 'yue']);
 export function defaultFamilyFor(os: HostOS, preferredLanguage: string): string {
   const base = preferredLanguage.toLowerCase().split(/[-_]/)[0] ?? '';
   if (os === 'macos' && APPLE_SPEECH_LANGUAGES.has(base)) return 'apple-speech';
+  // Off macOS (or outside Apple's locales) the fast multilingual engine is the better
+  // default than making the user download Whisper medium first.
+  if (SENSE_VOICE_LANGUAGES.has(base)) return 'sense-voice';
   return 'whisper-medium';
 }
 

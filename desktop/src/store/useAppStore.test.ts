@@ -145,7 +145,7 @@ describe('useAppStore session recovery after a bridge restart', () => {
         ...useAppStore.getState().settings,
         bridgeUrl: 'http://127.0.0.1:4499',
         bridgeToken: '',
-        language: 'auto',
+        language: 'en',
         overlayEnabled: false,
         includeSystem: true,
         includeMicrophone: false,

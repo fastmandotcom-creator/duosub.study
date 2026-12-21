@@ -37,15 +37,6 @@ pub fn host_os() -> Os {
     return Os::Unknown;
 }
 
-/// Apple Speech is macOS-only; every other host starts on multilingual Whisper medium.
-pub fn default_family() -> &'static str {
-    if host_os() == Os::Macos {
-        "apple-speech"
-    } else {
-        "whisper-medium"
-    }
-}
-
 /// Candidate paths for a locally installed bridge binary. Pure so it is testable on any host.
 pub fn bridge_candidates_for(
     env_binary: Option<String>,

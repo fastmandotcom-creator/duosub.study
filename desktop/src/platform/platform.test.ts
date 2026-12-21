@@ -4,9 +4,15 @@ import { capabilitiesFor, defaultFamilyFor, detectHostOS } from './os';
 
 describe('host capabilities', () => {
   it('starts every non-macOS host on Whisper instead of Apple Speech', () => {
-    expect(defaultFamilyFor('macos')).toBe('apple-speech');
-    expect(defaultFamilyFor('windows')).toBe('whisper-medium');
-    expect(defaultFamilyFor('linux')).toBe('whisper-medium');
+    // Apple Speech only when the host AND the person's language can actually use it.
+    expect(defaultFamilyFor('macos', 'en-US')).toBe('apple-speech');
+    expect(defaultFamilyFor('macos', 'ja-JP')).toBe('apple-speech');
+    // Measured: SpeechTranscriber has no Vietnamese locale (vi_VN throws), so a Vietnamese
+    // Mac must start on the multilingual Whisper instead of failing its first session.
+    expect(defaultFamilyFor('macos', 'vi-VN')).toBe('whisper-medium');
+    expect(defaultFamilyFor('macos', 'es-ES')).toBe('whisper-medium');
+    expect(defaultFamilyFor('windows', 'en-US')).toBe('whisper-medium');
+    expect(defaultFamilyFor('linux', 'en-US')).toBe('whisper-medium');
   });
 
   it('reports system-audio support honestly per host', () => {

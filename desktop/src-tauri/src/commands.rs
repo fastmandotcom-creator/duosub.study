@@ -16,7 +16,6 @@ pub fn lan_ip() -> Option<String> {
 pub fn host_info() -> serde_json::Value {
     serde_json::json!({
         "os": platform::host_os().as_str(),
-        "default_family": platform::default_family(),
     })
 }
 

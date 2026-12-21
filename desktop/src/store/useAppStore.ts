@@ -159,14 +159,17 @@ export const DEFAULT_SETTINGS: Settings = {
   pairingLan: false,
 };
 
-const APP_VERSION = '1.3.35';
+const APP_VERSION = '1.3.36';
 const STREAM_KEY = 'duosub.desktop.v1';
 
 /** Before the native shell answers, the UA is the only host hint available. */
 const INITIAL_HOST = detectHostOS(null, typeof navigator === 'undefined' ? '' : navigator.userAgent);
 const BASE_SETTINGS: Settings = {
   ...DEFAULT_SETTINGS,
-  family: defaultFamilyFor(INITIAL_HOST),
+  family: defaultFamilyFor(
+    INITIAL_HOST,
+    typeof navigator === 'undefined' ? 'en' : navigator.language,
+  ),
   // Default: the bridge listens to the meeting/system audio. Microphone is opt-in.
 };
 

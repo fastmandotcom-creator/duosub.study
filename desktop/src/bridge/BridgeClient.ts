@@ -211,10 +211,6 @@ export class BridgeClient {
     await this.request('/permissions/open-settings', { method: 'POST' });
   }
 
-  async openLiveCaptionSettings(): Promise<void> {
-    await this.request('/permissions/open-live-captions', { method: 'POST' });
-  }
-
   /** Live peak of the captured microphone: `active` is false when no frames arrive. */
   async micLevel(): Promise<{ device: string; level: number; active: boolean }> {
     const { body } = await this.request('/mic/level', {}, 1500);

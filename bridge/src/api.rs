@@ -700,30 +700,6 @@ async fn permissions_open_settings(
     }
 }
 
-/// `POST /permissions/open-live-captions` — opens the macOS Live Captions pane (Accessibility)
-/// so the end user can toggle it on/off and pick a language. No automation beyond opening the
-/// pane: Apple exposes no API to toggle Live Captions from a third-party app, so this endpoint
-/// is intentionally "open the pane only" and always reports `opened` (true/false), never a
-/// granted/unsupported state.
-async fn permissions_open_live_captions(
-    State(state): State<AppState>,
-    headers: axum::http::HeaderMap,
-    Query(q): Query<HealthQuery>,
-) -> Response {
-    if !authorized(&headers, q.token.as_deref(), &state.cfg.token) {
-        return unauthenticated().await;
-    }
-    let opened = crate::session::open_live_caption_settings();
-    if opened {
-        json_ok(json!({ "opened": true }))
-    } else {
-        json_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "could not open Live Captions settings",
-        )
-    }
-}
-
 // ---------------------------------------------------------------------------
 // External caption ingest - phones, OCR readers, any producer that is not local capture
 // ---------------------------------------------------------------------------
@@ -954,10 +930,6 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/permissions/open-settings",
             post(permissions_open_settings),
-        )
-        .route(
-            "/permissions/open-live-captions",
-            post(permissions_open_live_captions),
         )
         .layer(axum::middleware::from_fn(
             |req: axum::extract::Request, next: axum::middleware::Next| async move {

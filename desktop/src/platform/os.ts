@@ -64,9 +64,25 @@ export function detectHostOS(bridgePlatform?: string | null, userAgent?: string)
   return 'unknown';
 }
 
-/** Apple Speech is macOS-only; every other host starts on multilingual Whisper medium. */
-export function defaultFamilyFor(os: HostOS): string {
-  return os === 'macos' ? 'apple-speech' : 'whisper-medium';
+/**
+ * Languages Apple's on-device SpeechTranscriber covers in this product (the bridge's
+ * `apple-speech` family). Measured on macOS 26: `SpeechTranscriber.supportedLocales` has no
+ * Vietnamese, and asking for `vi_VN` throws "unsupported configuration" at session start.
+ * Keep in sync with `ASR_FAMILY_CAPABILITY['apple-speech']` in the extension registry.
+ */
+const APPLE_SPEECH_LANGUAGES = new Set(['en', 'zh', 'ja', 'ko', 'yue']);
+
+/**
+ * ASR family a fresh install should start on: the lightest family that can transcribe the
+ * person's own language. Apple Speech is macOS-only and covers a small locale set, so defaulting
+ * to it blindly makes a Vietnamese Mac fail on its first session; the multilingual Whisper
+ * medium is the honest floor everywhere else. SenseVoice is the BRIDGE's headless default, never
+ * a client default: it garbles any language outside its five.
+ */
+export function defaultFamilyFor(os: HostOS, preferredLanguage: string): string {
+  const base = preferredLanguage.toLowerCase().split(/[-_]/)[0] ?? '';
+  if (os === 'macos' && APPLE_SPEECH_LANGUAGES.has(base)) return 'apple-speech';
+  return 'whisper-medium';
 }
 
 export const OS_LABEL: Record<HostOS, string> = {

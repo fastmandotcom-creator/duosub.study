@@ -37,7 +37,9 @@ curl -fsSL https://github.com/fastmandotcom-creator/duosub.study/releases/downlo
 
 That single command installs **DuoSub Bridge.app** into `/Applications`, registers a LaunchAgent so
 it starts with your computer (and restarts if it stops), starts it now, and waits until it reports
-healthy. The default first run downloads the SenseVoice model (~250 MB) once.
+healthy. The bridge's own first run downloads the SenseVoice model (~250 MB) once; the desktop app
+and the extension may pick a different ASR family for your language when captions start (each
+family downloads its model once).
 
 ### One permission to grant (macOS)
 
@@ -65,7 +67,7 @@ yourself — it works from anywhere.
 ## Then, in the extension
 
 1. Open LiveCode → **Settings → Live Caption (ASR)**
-2. **Caption source** → *Wisp ASR (on-device)*
+2. **Caption source** → *DuoSub (on-device)*
 3. Join a meeting (Meet / Teams / Zoom) and talk — captions appear in the **Live Caption** tab.
 
 Pick *Web CC* instead if you prefer the meeting's own captions. The extension never switches
@@ -75,7 +77,11 @@ The ASR model picker also offers **Apple Speech (on-device)** on macOS 26 or new
 streaming SpeechAnalyzer API, not the Live Captions accessibility tree; DuoSub downloads no model
 for this option, though macOS may install its language asset the first time. “Auto” follows the
 Mac's system locale. The currently exposed pinned languages are English, Chinese, Japanese, Korean,
-and Cantonese.
+and Cantonese (measured: macOS 26 has no Vietnamese locale for this API, so a Vietnamese Mac
+defaults to Whisper medium).
+
+You do **not** need to turn on macOS Live Captions (System Settings → Accessibility). DuoSub never
+reads it: the bridge captures audio with ScreenCaptureKit and transcribes it on-device.
 
 ## Useful commands
 

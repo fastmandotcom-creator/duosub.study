@@ -1124,33 +1124,6 @@ pub fn open_capture_settings() -> bool {
     ok
 }
 
-/// The pane that holds the macOS Live Captions toggle + language picker (System Settings →
-/// Accessibility → Live Captions). Deliberately NO on/off automation: Apple exposes no API for a
-/// third-party app to toggle Live Captions, so the bridge's job is to open the pane and let the
-/// end user flip the toggle + pick the language manually.
-pub const LIVE_CAPTION_SETTINGS_URL: &str =
-    "x-apple.systempreferences:com.apple.settings.Accessibility.extension";
-
-/// Opens System Settings on the Live Captions pane. Not throttled: a button click is the user
-/// asking, same contract as `open_capture_settings`.
-#[cfg(target_os = "macos")]
-pub fn open_live_caption_settings() -> bool {
-    let ok = std::process::Command::new("open")
-        .arg(LIVE_CAPTION_SETTINGS_URL)
-        .status()
-        .is_ok_and(|status| status.success());
-    eprintln!(
-        "duosub-bridge: open Live Captions settings ({}) — end user toggles language manually",
-        if ok { "opened" } else { "FAILED" }
-    );
-    ok
-}
-
-#[cfg(not(target_os = "macos"))]
-pub fn open_live_caption_settings() -> bool {
-    false
-}
-
 #[cfg(not(target_os = "macos"))]
 pub fn open_capture_settings() -> bool {
     false
@@ -1349,8 +1322,20 @@ mod auto_language_tests {
 mod phone_source_tests {
     use super::*;
 
+    /// The phone ingest hub is process-global, so tests that open/push/close it must never
+    /// interleave: `cargo test` runs them in parallel threads and they used to steal each
+    /// other's frames (2 flaky failures). One lock, every test in this module.
+    static PHONE_HUB_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn serial() -> std::sync::MutexGuard<'static, ()> {
+        PHONE_HUB_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     #[test]
     fn phone_source_emits_16k_frames_from_ingest() {
+        let _serial = serial();
         let mut source = open_phone_source(PhoneSignal::Playback);
         push_phone_pcm(vec![0.25; 2_000], PhoneSignal::Playback).expect("hub is open");
         let first = source.next_frame().expect("frame").expect("some audio");
@@ -1365,6 +1350,7 @@ mod phone_source_tests {
 
     #[test]
     fn phone_app_audio_and_mic_are_separate_signals() {
+        let _serial = serial();
         // Both signals can be open at once, and each gets its own stream name.
         assert_eq!(PhoneSignal::Playback.stream_name(), "phone");
         assert_eq!(PhoneSignal::Mic.stream_name(), "phone-mic");
@@ -1381,6 +1367,7 @@ mod phone_source_tests {
 
     #[test]
     fn phone_stream_is_named_phone_not_other() {
+        let _serial = serial();
         assert_eq!(stream_name(&AudioSourceKind::Phone, "phone"), "phone");
         // Pre-Phone builds reported the phone as a System stream; keep that mapping working.
         assert_eq!(stream_name(&AudioSourceKind::System, "phone"), "phone");
@@ -1390,6 +1377,7 @@ mod phone_source_tests {
 
     #[test]
     fn mic_peak_is_reported_as_active() {
+        let _serial = serial();
         note_mic_peak(&[0.0, -0.5, 0.25]);
         let (level, active) = mic_level();
         assert!(active);

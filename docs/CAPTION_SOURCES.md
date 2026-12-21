@@ -19,8 +19,8 @@ producers                                         bridge                 consume
 
 | Source | Where the ASR runs | When to use |
 | --- | --- | --- |
-| macOS system audio | Bridge (Apple Speech) | Meetings on this Mac, and **phone audio forwarded to the Mac** |
-| Microphone | Bridge (Apple Speech) | In-person / opt-in mic |
+| macOS system audio | Bridge (on-device ASR: Apple Speech / SenseVoice / Whisper) | Meetings on this Mac, and **phone audio forwarded to the Mac** |
+| Microphone | Bridge (on-device ASR) | In-person / opt-in mic |
 | Android phone | **Bridge on the Mac** | The phone is weak; the Mac has Live Captions-quality ASR |
 | Extension tab | Extension (cloud) or bridge | Browser meetings |
 | Cloud ASR | Vendor | Opt-in only; text-only translation stays separate |

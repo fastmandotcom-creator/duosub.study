@@ -17,7 +17,7 @@ Four layers, one wire contract. Nothing above the bridge knows which OS it runs 
 ┌───────────────▼──────────────┐
 │ vendor/wisp (submodule)      │
 │ capture · VAD · ASR engines  │
-│ macOS: SCK + Apple Speech    │
+│ macOS: SCK + on-device ASR   │
 │ Windows: WASAPI + Whisper    │
 │ Linux: PulseAudio monitor    │
 │        (bridge/crates/       │

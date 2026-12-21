@@ -84,6 +84,11 @@ export const en = {
     'Speaker labels could not start (the speaker model failed to load) — captions still run without them.',
   appleSpeechUnsupported: 'Apple Speech is not available on this Mac.',
   familyAutoRouted: 'Apple Speech cannot transcribe this language here — switched to Whisper medium.',
+  languageNeedsWhisper: 'needs Whisper',
+  languageUnsupported: 'This ASR model cannot transcribe the selected spoken language.',
+  switchToWhisper: 'Switch to Whisper medium',
+  languageResetForFamily:
+    'That model cannot transcribe the selected language — spoken language reset to Auto-detect.',
   notSupportedOffline: 'On-device translation is not bundled in this build. Choose Gemini or OpenAI.',
   saved: 'Saved',
   error: 'Error',
@@ -197,6 +202,11 @@ export const vi: Record<TranslationKey, string> = {
     'Không bật được nhãn người nói (model giọng nói lỗi khi tải) — phụ đề vẫn chạy bình thường.',
   appleSpeechUnsupported: 'Apple Speech không khả dụng trên Mac này.',
   familyAutoRouted: 'Apple Speech không nhận ngôn ngữ này — đã tự chuyển sang Whisper medium.',
+  languageNeedsWhisper: 'cần Whisper',
+  languageUnsupported: 'Model ASR này không nhận được ngôn ngữ đang chọn.',
+  switchToWhisper: 'Chuyển sang Whisper medium',
+  languageResetForFamily:
+    'Model đó không nhận được ngôn ngữ đang chọn — đã đặt ngôn ngữ nói về Tự nhận diện.',
   notSupportedOffline: 'Bản phát hành này không kèm dịch on-device. Hãy chọn Gemini hoặc OpenAI.',
   saved: 'Đã lưu',
   error: 'Lỗi',

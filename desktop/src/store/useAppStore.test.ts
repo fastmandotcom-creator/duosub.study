@@ -266,6 +266,39 @@ describe('useAppStore session recovery after a bridge restart', () => {
     expect(startCalls).toBe(0);
   });
 
+  it('resets an unsupported spoken language on a model change, with a visible notice', async () => {
+    // The bridge reports ['auto','en','vi'] for the selected family in this harness: `ja`
+    // cannot be transcribed, so keeping it would be an impossible pair.
+    useAppStore.setState({ warnings: [] });
+    useAppStore.getState().setSettings({ language: 'ja' });
+    await useAppStore.getState().selectFamily('sense-voice');
+
+    expect(useAppStore.getState().settings.language).toBe('auto');
+    expect(useAppStore.getState().warnings.join(' ')).toContain('Tự nhận diện');
+  });
+
+  it('keeps the spoken language when the new model supports it', async () => {
+    useAppStore.setState({ warnings: [] });
+    useAppStore.getState().setSettings({ language: 'en' });
+    await useAppStore.getState().selectFamily('sense-voice');
+
+    expect(useAppStore.getState().settings.language).toBe('en');
+    expect(useAppStore.getState().warnings).toEqual([]);
+  });
+
+  it('keeps the reset notice visible when the model switch restarts a running session', async () => {
+    useAppStore.setState({ warnings: [] });
+    await useAppStore.getState().start();
+    expect(useAppStore.getState().sessionActive).toBe(true);
+
+    useAppStore.getState().setSettings({ language: 'ja' });
+    await useAppStore.getState().selectFamily('sense-voice');
+
+    // start() clears warnings during the restart: the notice must be published AFTER it.
+    expect(useAppStore.getState().settings.language).toBe('auto');
+    expect(useAppStore.getState().warnings.join(' ')).toContain('Tự nhận diện');
+  });
+
   it('keeps the transcript and clock through a source-toggle restart', async () => {
     await useAppStore.getState().start();
     useAppStore.getState().handleEvent(externalSegment({ seq: 1, final: true, text: 'first line' }));

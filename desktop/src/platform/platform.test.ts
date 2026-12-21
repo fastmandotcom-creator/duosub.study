@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { bridgeBinaryCandidates } from './bridgeBinary';
+import {
+  SOURCE_LANGUAGES,
+  declaredLanguagesFor,
+  isLanguageSupported,
+  supportedLanguagesFor,
+} from './asrLanguageRegistry';
 import { capabilitiesFor, defaultFamilyFor, detectHostOS } from './os';
 
 describe('host capabilities', () => {
@@ -29,6 +35,40 @@ describe('host capabilities', () => {
     expect(detectHostOS(null, 'Mozilla/5.0 (Windows NT 10.0)')).toBe('windows');
     expect(detectHostOS('', 'Mozilla/5.0 (X11; Linux x86_64)')).toBe('linux');
     expect(detectHostOS(null, '')).toBe('unknown');
+  });
+});
+
+describe('ASR language capability', () => {
+  it('declares the bridge contract per family', () => {
+    expect(declaredLanguagesFor('apple-speech')).toEqual(['en', 'zh', 'ja', 'ko', 'yue']);
+    expect(declaredLanguagesFor('sense-voice')).not.toContain('vi');
+    expect(declaredLanguagesFor('whisper-medium')).toContain('vi');
+    expect(declaredLanguagesFor('whisper-large-v3')).toContain('vi');
+    // Unknown family = unknown capability: the UI must not disable anything.
+    expect(declaredLanguagesFor('mystery-model')).toBeNull();
+  });
+
+  it('lets the bridge live report win for the selected family', () => {
+    const health = { family: 'sense-voice', supported_languages: ['auto', 'en', 'ja'] };
+    expect(supportedLanguagesFor('sense-voice', health)).toEqual(new Set(['en', 'ja']));
+    // A report for ANOTHER family is stale for this selection: the declared registry answers.
+    expect(supportedLanguagesFor('apple-speech', health)).toEqual(new Set(['en', 'zh', 'ja', 'ko', 'yue']));
+  });
+
+  it('never blocks when capability is unknown, and always allows auto', () => {
+    expect(supportedLanguagesFor('mystery-model', null)).toBeNull();
+    expect(isLanguageSupported('mystery-model', 'vi', null)).toBe(true);
+    expect(isLanguageSupported('apple-speech', 'auto', null)).toBe(true);
+    expect(isLanguageSupported('apple-speech', 'vi', null)).toBe(false);
+    expect(isLanguageSupported('whisper-medium', 'vi', null)).toBe(true);
+  });
+
+  it('offers every supported language in the dropdown union, without duplicates', () => {
+    const codes = new Set(SOURCE_LANGUAGES.map((item) => item.code));
+    expect(codes.size).toBe(SOURCE_LANGUAGES.length);
+    for (const code of declaredLanguagesFor('whisper-medium') ?? []) {
+      expect(codes.has(code)).toBe(true);
+    }
   });
 });
 

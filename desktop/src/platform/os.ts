@@ -3,6 +3,8 @@
  * only provides *defaults before the bridge is reachable* and the UI copy for each host. No file in
  * the views/store should hard-code macOS behaviour again.
  */
+import { APPLE_SPEECH_LANGUAGES, SENSE_VOICE_LANGUAGES } from './asrLanguageRegistry';
+
 export type HostOS = 'macos' | 'windows' | 'linux' | 'unknown';
 
 export interface HostCapabilities {
@@ -65,32 +67,20 @@ export function detectHostOS(bridgePlatform?: string | null, userAgent?: string)
 }
 
 /**
- * Languages Apple's on-device SpeechTranscriber covers in this product (the bridge's
- * `apple-speech` family). Measured on macOS 26: `SpeechTranscriber.supportedLocales` has no
- * Vietnamese, and asking for `vi_VN` throws "unsupported configuration" at session start.
- * Keep in sync with `ASR_FAMILY_CAPABILITY['apple-speech']` in the extension registry.
- */
-const APPLE_SPEECH_LANGUAGES = new Set(['en', 'zh', 'ja', 'ko', 'yue']);
-
-/**
- * Languages the bridge's fast multilingual SenseVoice covers. Outside them it garbles text,
- * so it is never a default there; inside them it beats a 900 MB Whisper download.
- */
-const SENSE_VOICE_LANGUAGES = new Set(['en', 'zh', 'ja', 'ko', 'yue']);
-
-/**
  * ASR family a fresh install should start on: the lightest family that can transcribe the
  * person's own language. Apple Speech is macOS-only and covers a small locale set, so defaulting
  * to it blindly makes a Vietnamese Mac fail on its first session; the multilingual Whisper
  * medium is the honest floor everywhere else. SenseVoice is the BRIDGE's headless default, never
  * a client default: it garbles any language outside its five.
+ *
+ * The language sets live in `asrLanguageRegistry.ts` (one registry for the dropdowns too).
  */
 export function defaultFamilyFor(os: HostOS, preferredLanguage: string): string {
   const base = preferredLanguage.toLowerCase().split(/[-_]/)[0] ?? '';
-  if (os === 'macos' && APPLE_SPEECH_LANGUAGES.has(base)) return 'apple-speech';
+  if (os === 'macos' && APPLE_SPEECH_LANGUAGES.includes(base)) return 'apple-speech';
   // Off macOS (or outside Apple's locales) the fast multilingual engine is the better
   // default than making the user download Whisper medium first.
-  if (SENSE_VOICE_LANGUAGES.has(base)) return 'sense-voice';
+  if (SENSE_VOICE_LANGUAGES.includes(base)) return 'sense-voice';
   return 'whisper-medium';
 }
 

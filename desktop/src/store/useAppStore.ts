@@ -649,8 +649,23 @@ export const useAppStore = create<AppState>()(
           try {
             const supported = await client.selectModel(family);
             const health = get().health;
+            const current = get().settings;
+            // A model switch must never leave an impossible pair behind: the language
+            // dropdown disables what this family cannot do, and a value stored by an older
+            // build is reset here with a visible notice (never silently).
+            const languageBlocked =
+              current.language !== 'auto' &&
+              supported.length > 0 &&
+              !supported.includes(current.language);
+            const resetNotice = languageBlocked
+              ? translate(current.locale, 'languageResetForFamily')
+              : null;
             set({
-              settings: { ...get().settings, family },
+              settings: {
+                ...current,
+                family,
+                ...(languageBlocked ? { language: 'auto' } : {}),
+              },
               health: health === null ? null : { ...health, family, supported_languages: supported },
               lastError: '',
             });
@@ -666,6 +681,9 @@ export const useAppStore = create<AppState>()(
                 restartInProgress = false;
               }
             }
+            // AFTER the restart: start() resets warnings, so a notice published before it
+            // would vanish exactly when captions were running.
+            if (resetNotice !== null) set({ warnings: [...get().warnings, resetNotice] });
           } catch (error) {
             set({ lastError: error instanceof Error ? error.message : String(error) });
           }

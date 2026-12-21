@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { bootstrapApp, useAppStore, type AppView } from './store/useAppStore';
 import { translate } from './i18n';
+import { SOURCE_LANGUAGES, supportedLanguagesFor } from './platform/asrLanguageRegistry';
 import { LiveView } from './views/LiveView';
 import { SettingsView } from './views/SettingsView';
 import { HistoryView } from './views/HistoryView';
@@ -16,7 +17,11 @@ function Onboarding() {
   const finish = useAppStore((s) => s.finishOnboarding);
   const openPermissions = useAppStore((s) => s.openPermissionSettings);
   const refreshHealth = useAppStore((s) => s.refreshHealth);
+  const health = useAppStore((s) => s.health);
   const t = (key: Parameters<typeof translate>[1]) => translate(settings.locale, key);
+  // Same capability contract as Settings: the onboarding list must not promise a language
+  // the default family cannot transcribe.
+  const supported = supportedLanguagesFor(settings.family, health);
 
   return (
     <div className="onboarding">
@@ -35,12 +40,15 @@ function Onboarding() {
             <label className="field">
               <span>{t('sourceLanguage')}</span>
               <select value={settings.language} onChange={(e) => setSettings({ language: e.target.value })}>
-                <option value="auto">Auto</option>
-                <option value="en">English</option>
-                <option value="vi">Tiếng Việt</option>
-                <option value="ja">日本語</option>
-                <option value="zh">中文</option>
-                <option value="ko">한국어</option>
+                <option value="auto">{t('autoDetect')}</option>
+                {SOURCE_LANGUAGES.map((item) => {
+                  const blocked = supported !== null && !supported.has(item.code);
+                  return (
+                    <option key={item.code} value={item.code} disabled={blocked}>
+                      {blocked ? `${item.label} · ${t('languageNeedsWhisper')}` : item.label}
+                    </option>
+                  );
+                })}
               </select>
             </label>
             <label className="field">

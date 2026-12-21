@@ -3,6 +3,7 @@ import { useAppStore } from '../store/useAppStore';
 import { translate } from '../i18n';
 import type { TranslationProvider } from '../translation/types';
 import { OS_LABEL } from '../platform/os';
+import { SOURCE_LANGUAGES, supportedLanguagesFor } from '../platform/asrLanguageRegistry';
 import { invokeSafe, isTauri } from '../platform/tauri';
 
 const FAMILIES = [
@@ -61,6 +62,11 @@ export function SettingsView() {
 
   const family = FAMILIES.find((item) => item.id === settings.family) ?? FAMILIES[0];
   const appleUnsupported = settings.family === 'apple-speech' && health?.apple_speech_available === false;
+  // The languages the SELECTED family can actually transcribe (bridge report first, the
+  // declared registry when the bridge is offline). null = unknown: disable nothing.
+  const supported = supportedLanguagesFor(settings.family, health);
+  const languageBlocked =
+    supported !== null && settings.language !== 'auto' && !supported.has(settings.language);
 
   return (
     <div className="view settings-view">
@@ -86,12 +92,16 @@ export function SettingsView() {
             <span>{t('sourceLanguage')}</span>
             <select value={settings.language} onChange={(e) => setSettings({ language: e.target.value })}>
               <option value="auto">{t('autoDetect')}</option>
-              <option value="en">English</option>
-              <option value="vi">Tiếng Việt</option>
-              <option value="ja">日本語</option>
-              <option value="zh">中文</option>
-              <option value="ko">한국어</option>
-              <option value="yue">粵語</option>
+              {SOURCE_LANGUAGES.map((item) => {
+                // Disabled, never removed: a language that silently disappears reads as
+                // "the app does not support my language".
+                const blocked = supported !== null && !supported.has(item.code);
+                return (
+                  <option key={item.code} value={item.code} disabled={blocked}>
+                    {blocked ? `${item.label} · ${t('languageNeedsWhisper')}` : item.label}
+                  </option>
+                );
+              })}
             </select>
             <small>{t('languageNote')}</small>
           </label>
@@ -112,6 +122,18 @@ export function SettingsView() {
           </label>
         </div>
         {appleUnsupported && <div className="alert info">Apple Speech không có trên bản macOS này — ứng dụng sẽ tự dùng Whisper medium.</div>}
+        {languageBlocked && (
+          <div className="alert info">
+            {t('languageUnsupported')}{' '}
+            <button
+              type="button"
+              className="button tiny"
+              onClick={() => void useAppStore.getState().selectFamily('whisper-medium')}
+            >
+              {t('switchToWhisper')}
+            </button>
+          </div>
+        )}
         <label className="field narrow">
           <span>{t('bridgeUrl')}</span>
           <input value={settings.bridgeUrl} onChange={(e) => setSettings({ bridgeUrl: e.target.value })} />

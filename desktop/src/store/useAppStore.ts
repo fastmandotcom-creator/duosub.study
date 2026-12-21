@@ -8,10 +8,9 @@ import {
   type CaptionRow,
   type TranslationState,
 } from '../caption/captionEngine';
-import { emitSafe, invokeOrError, invokeSafe, isTauri } from '../platform/tauri';
+import { emitSafe, invokeSafe } from '../platform/tauri';
 import { translate, type Locale } from '../i18n';
 import { capabilitiesFor, defaultFamilyFor, detectHostOS, type HostCapabilities, type HostOS } from '../platform/os';
-import { phoneUsbAction } from '../phone/usbAudio';
 import { CloudTranslator, NoopTranslator } from '../translation/cloudTranslator';
 import { GoogleTranslator } from '../translation/googleTranslator';
 import { resolveTranslationProvider } from '../translation/policy';
@@ -41,16 +40,10 @@ export interface Settings {
   includeMicrophone: boolean;
   /** Listen to this machine's own audio (meetings, videos, browser). On by default. */
   includeSystem: boolean;
-  /** Accept audio pushed by the phone companion. On by default; free when no phone connects. */
-  includePhone: boolean;
-  /** Accept the phone's microphone (call mode) as its own signal. */
-  includePhoneMic: boolean;
   /** Input device for the microphone source. Empty = the system default. */
   micDevice: string;
   /** Fall back to microphone-only when system audio is temporarily unavailable. Opt-in. */
   fallbackToMicrophone: boolean;
-  /** Bind the bridge to 0.0.0.0 so a phone on the same Wi-Fi can pair over the LAN. */
-  pairingLan: boolean;
 }
 
 export interface SessionRecord {
@@ -84,14 +77,6 @@ export interface AppState {
   vocabulary: VocabularyEntry[];
   sessions: SessionRecord[];
   overlayVisible: boolean;
-  /** Wall-clock ms of the last caption that arrived from the phone producer (0 = never). */
-  lastPhoneAt: number;
-  /** USB phone serial currently visible to adb, or null. */
-  phoneUsbDevice: string | null;
-  /** scrcpy is forwarding the phone's audio into this machine. */
-  phoneUsbAudio: boolean;
-  phoneUsbBusy: boolean;
-  phoneUsbError: string;
   /** Live peak (0..1) of the microphone the bridge is capturing. */
   micLevel: number;
   /** True while fresh mic frames arrive, so the UI can show "đang thu". */
@@ -107,7 +92,6 @@ export interface AppState {
   init: () => void;
   setView: (view: AppView) => void;
   setSettings: (patch: Partial<Settings>) => void;
-  setPairingLan: (enabled: boolean) => Promise<void>;
   finishOnboarding: () => void;
   refreshHealth: () => Promise<void>;
   start: () => Promise<void>;
@@ -118,8 +102,6 @@ export interface AppState {
   openPermissionSettings: () => Promise<void>;
   setOverlayVisible: (visible: boolean) => Promise<void>;
   toggleOverlay: () => Promise<void>;
-  refreshPhoneUsb: () => Promise<void>;
-  togglePhoneUsb: () => Promise<void>;
   refreshMicLevel: () => Promise<void>;
   loadMicDevices: () => Promise<void>;
   addVocabulary: (entry: Omit<VocabularyEntry, 'id'>) => void;
@@ -152,14 +134,11 @@ export const DEFAULT_SETTINGS: Settings = {
   keepHistory: false,
   includeMicrophone: false,
   includeSystem: true,
-  includePhone: true,
-  includePhoneMic: false,
   micDevice: '',
   fallbackToMicrophone: false,
-  pairingLan: false,
 };
 
-const APP_VERSION = '1.3.36';
+const APP_VERSION = '1.3.37';
 const STREAM_KEY = 'duosub.desktop.v1';
 
 /** Before the native shell answers, the UA is the only host hint available. */
@@ -191,21 +170,12 @@ let resumeAttempts = 0;
 const MAX_RESUME_ATTEMPTS = 3;
 /** Consecutive health polls that report no session while the UI still shows one. */
 let sessionMissingStreak = 0;
-/** Polls adb/scrcpy so USB phone audio can start and stop by itself. */
-let phoneUsbTimer: ReturnType<typeof setInterval> | null = null;
-/** Device the user stopped by hand: no auto-start again until it is unplugged. */
-let phoneUsbSuppressedFor: string | null = null;
-/** Ticks without a caption session; USB audio stops only after a short grace period so a
- * source toggle (which restarts the session) does not mute/unmute the phone. */
-let phoneUsbIdleTicks = 0;
 /** A source change restarts the session: keep the caption window on screen during the swap. */
 let restartInProgress = false;
 
 
 const enabledSourceCount = (settings: Settings): number =>
   Number(settings.includeSystem) +
-  Number(settings.includePhone) +
-  Number(settings.includePhoneMic) +
   Number(settings.includeMicrophone);
 
 function buildTranslator(settings: Settings): Translator | null {
@@ -242,34 +212,6 @@ export const useAppStore = create<AppState>()(
           showSource: state.settings.showSource,
           fontSize: state.settings.fontSize,
         });
-      };
-
-      const startPhoneUsb = async (): Promise<void> => {
-        set({ phoneUsbBusy: true, phoneUsbError: '' });
-        try {
-          if (!get().sessionActive) await get().start();
-          const { value, error } = await invokeOrError<string>('start_phone_audio');
-          if (value === 'started' || value === 'running') {
-            set({ phoneUsbAudio: true });
-          } else {
-            set({
-              phoneUsbError:
-                error || 'Không bật được âm thanh USB. Kiểm tra scrcpy, adb và USB debugging.',
-            });
-          }
-        } finally {
-          set({ phoneUsbBusy: false });
-        }
-      };
-
-      const stopPhoneUsb = async (): Promise<void> => {
-        set({ phoneUsbBusy: true });
-        try {
-          await invokeSafe('stop_phone_audio');
-          set({ phoneUsbAudio: false });
-        } finally {
-          set({ phoneUsbBusy: false });
-        }
       };
 
       const resumeSession = () => {
@@ -341,11 +283,6 @@ export const useAppStore = create<AppState>()(
         vocabulary: [],
         sessions: [],
         overlayVisible: false,
-        lastPhoneAt: 0,
-        phoneUsbDevice: null,
-        phoneUsbAudio: false,
-        phoneUsbBusy: false,
-        phoneUsbError: '',
         micLevel: 0,
         micActive: false,
         micDeviceName: '',
@@ -381,8 +318,6 @@ export const useAppStore = create<AppState>()(
           void get().refreshHealth();
           // SSE onopen already flips the pill to online; health only needs a slow safety poll.
           healthTimer = setInterval(() => void get().refreshHealth(), 10_000);
-          // USB audio follows the cable and the session: plugged in → forwarded, no taps.
-          phoneUsbTimer = setInterval(() => void get().refreshPhoneUsb(), 3000);
           // Mirrored from the native side: tray / hotkeys ask the webview to change state.
           void import('../platform/tauri').then(({ listenSafe }) => {
             void listenSafe< string>('duosub:toggle-overlay', () => void get().toggleOverlay());
@@ -420,8 +355,6 @@ export const useAppStore = create<AppState>()(
           set({ settings, lastError: '' });
           const sourcesChanged =
             settings.includeSystem !== before.includeSystem ||
-            settings.includePhone !== before.includePhone ||
-            settings.includePhoneMic !== before.includePhoneMic ||
             settings.includeMicrophone !== before.includeMicrophone ||
             settings.fallbackToMicrophone !== before.fallbackToMicrophone;
           if (sourcesChanged && get().sessionActive) {
@@ -445,8 +378,6 @@ export const useAppStore = create<AppState>()(
             // meter and captions respond to the click instead of silently doing nothing.
             void get().start();
           }
-          // Turning the phone back on is a fresh intent: allow USB audio to start again.
-          if (patch.includePhone === true && before.includePhone === false) phoneUsbSuppressedFor = null;
           if (
             patch.bridgeUrl !== undefined ||
             patch.bridgeToken !== undefined
@@ -474,36 +405,6 @@ export const useAppStore = create<AppState>()(
           if (patch.overlayEnabled !== undefined && patch.overlayEnabled === false) {
             void get().setOverlayVisible(false);
           }
-        },
-
-        setPairingLan: async (enabled) => {
-          const wasActive = desiredSession;
-          get().setSettings({ pairingLan: enabled });
-          const restarted = await invokeSafe<string>('restart_bridge', {
-            host: enabled ? '0.0.0.0' : null,
-          });
-          if (restarted === null) {
-            set({
-              lastError:
-                'Không đổi được chế độ Wi-Fi: bridge đang chạy độc lập. Thoát nó rồi thử lại.',
-            });
-            return;
-          }
-          // The bridge restart dropped the session. Wait for the new process before
-          // re-subscribing, then bring the captions back right away: this window is open now,
-          // so don't depend on the slow health timer (hidden webviews may throttle it).
-          for (let attempt = 0; attempt < 4; attempt += 1) {
-            await new Promise((resolve) => setTimeout(resolve, 700));
-            try {
-              await client.health();
-              break;
-            } catch {
-              // still booting
-            }
-          }
-          restartStream();
-          await get().refreshHealth();
-          if (wasActive && get().connection === 'online') resumeSession();
         },
 
         finishOnboarding: () => {
@@ -544,9 +445,7 @@ export const useAppStore = create<AppState>()(
             // First offline tick: ask the native shell to spawn the bundled/local bridge once.
             if (!bridgeSpawnAttempted) {
               bridgeSpawnAttempted = true;
-              const started = await invokeSafe<string>('start_bridge', {
-                host: get().settings.pairingLan ? '0.0.0.0' : null,
-              });
+              const started = await invokeSafe<string>('start_bridge');
               if (started !== null) {
                 await new Promise((resolve) => setTimeout(resolve, 700));
                 try {
@@ -573,8 +472,6 @@ export const useAppStore = create<AppState>()(
           // a clean no-op with an honest message, never an accidental capture.
           const requestedSources: string[] = [];
           if (state.settings.includeSystem) requestedSources.push('system');
-          if (state.settings.includePhone) requestedSources.push('phone');
-          if (state.settings.includePhoneMic) requestedSources.push('phone-mic');
           if (state.settings.includeMicrophone) requestedSources.push('microphone');
           if (requestedSources.length === 0) {
             set({ lastError: translate(state.settings.locale, 'pickOneSource'), starting: false });
@@ -644,7 +541,7 @@ export const useAppStore = create<AppState>()(
             const keepTranscript = restartInProgress;
             const confirmedHealth = get().health ?? health;
             set({
-              ...(keepTranscript ? {} : { rows: [], interimText: '', lastSeq: 0, lastPhoneAt: 0 }),
+              ...(keepTranscript ? {} : { rows: [], interimText: '', lastSeq: 0 }),
               // Reflect the new session in health right away: the 10s poll must not be the
               // reason the status pill / status line claims "off" while we are listening.
               health: {
@@ -764,9 +661,6 @@ export const useAppStore = create<AppState>()(
           switch (event.kind) {
             case 'segment': {
               const state = get();
-              if (event.origin === 'phone' || event.source === 'phone') {
-                set({ lastPhoneAt: Date.now() });
-              }
               const text = applyVocabulary(event.text, state.vocabulary);
               if (event.final !== true) {
                 // Partial revisions of the same utterance are a UI concern only. Keep ONE live
@@ -840,36 +734,6 @@ export const useAppStore = create<AppState>()(
 
         toggleOverlay: async () => {
           await get().setOverlayVisible(!get().overlayVisible);
-        },
-
-        refreshPhoneUsb: async () => {
-          if (!isTauri()) return;
-          const device = (await invokeSafe<string | null>('phone_usb_device')) ?? null;
-          const running = Boolean(await invokeSafe<boolean>('phone_audio_running'));
-          // Unplugging starts a new cable session: a manual stop only lasts until then.
-          if (device === null) phoneUsbSuppressedFor = null;
-          phoneUsbIdleTicks = get().sessionActive ? 0 : phoneUsbIdleTicks + 1;
-          set({ phoneUsbDevice: device, phoneUsbAudio: running });
-          const action = phoneUsbAction({
-            device,
-            running,
-            includePhone: get().settings.includePhone,
-            // Short grace period: a source toggle restarts the session for a moment.
-            sessionActive: get().sessionActive || phoneUsbIdleTicks < 2,
-            busy: get().phoneUsbBusy,
-            suppressedFor: phoneUsbSuppressedFor,
-          });
-          if (action === 'start') await startPhoneUsb();
-          else if (action === 'stop') await stopPhoneUsb();
-        },
-
-        togglePhoneUsb: async () => {
-          if (get().phoneUsbAudio) {
-            phoneUsbSuppressedFor = get().phoneUsbDevice;
-            await stopPhoneUsb();
-          } else {
-            await startPhoneUsb();
-          }
         },
 
         refreshMicLevel: async () => {
@@ -980,8 +844,6 @@ export function bootstrapApp(): void {
 /** Stops every background loop. Used in tests and when the webview is torn down. */
 export function disposeApp(): void {
   if (healthTimer !== null) clearInterval(healthTimer);
-  if (phoneUsbTimer !== null) clearInterval(phoneUsbTimer);
-  phoneUsbTimer = null;
   unsubscribeStream?.();
   unsubscribeStream = null;
   if (leaseTimer !== null) clearInterval(leaseTimer);

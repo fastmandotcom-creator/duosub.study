@@ -2,19 +2,18 @@ import type { TranslationKey } from '../i18n';
 import type { Settings } from '../store/useAppStore';
 
 /**
- * Pure view model for the Live screen. The four audio signals are defined ONCE here so the
- * source matrix, the honest status line and the tests all agree on order and labelling —
- * no hand-listed arrays in components (the source of "one pill says X, status says Y" bugs).
+ * Pure view model for the Live screen. The audio signals are defined ONCE here so the source
+ * matrix, the honest status line and the tests all agree on order and labelling — no
+ * hand-listed arrays in components (the source of "one pill says X, status says Y" bugs).
+ * The computer is the only input device: phone sources were removed with the mobile product.
  */
 export interface DesktopSource {
   /** Bridge signal name sent in `/sessions/start`. */
-  id: 'system' | 'microphone' | 'phone' | 'phone-mic';
+  id: 'system' | 'microphone';
   /** i18n key used in the status line ("Đang nghe: …"). */
   labelKey: TranslationKey;
   /** i18n key on the pill itself (the signal, not the device). */
   pillKey: TranslationKey;
-  /** Group the pill belongs to in the device × signal matrix. */
-  device: 'machine' | 'phone';
   enabled: (settings: Settings) => boolean;
 }
 
@@ -23,29 +22,13 @@ export const DESKTOP_SOURCES: readonly DesktopSource[] = [
     id: 'system',
     labelKey: 'sourceSystem',
     pillKey: 'audio',
-    device: 'machine',
     enabled: (s) => s.includeSystem,
   },
   {
     id: 'microphone',
     labelKey: 'sourceMic',
     pillKey: 'mic',
-    device: 'machine',
     enabled: (s) => s.includeMicrophone,
-  },
-  {
-    id: 'phone',
-    labelKey: 'sourcePhone',
-    pillKey: 'audio',
-    device: 'phone',
-    enabled: (s) => s.includePhone,
-  },
-  {
-    id: 'phone-mic',
-    labelKey: 'sourcePhoneMic',
-    pillKey: 'mic',
-    device: 'phone',
-    enabled: (s) => s.includePhoneMic,
   },
 ];
 

@@ -66,40 +66,7 @@ pub fn stop_session_before_exit() {
 /// Start the bridge for this app: reuse one that is already listening, otherwise spawn the
 /// bundled sidecar (or a local install) and remember it so it dies with the app.
 #[tauri::command]
-pub fn start_bridge(app: AppHandle, host: Option<String>) -> Result<String, String> {
-    start_bridge_with_host(&app, host.as_deref())
-}
-
-/// Restart the bridge this app owns so it can bind a new host (0.0.0.0 for phone pairing).
-#[tauri::command]
-pub fn restart_bridge(app: AppHandle, host: Option<String>) -> Result<String, String> {
-    {
-        let mut owned = owned_bridge().lock().unwrap();
-        match owned.take() {
-            Some(mut child) => {
-                let _ = child.kill();
-                let _ = child.wait();
-            }
-            None if bridge_is_listening() => {
-                return Err(
-                    "bridge đang chạy độc lập (không do app này quản lý) — thoát nó rồi mở lại app"
-                        .into(),
-                )
-            }
-            None => {}
-        }
-    }
-    // Give the OS a moment to release the port before the new child binds it.
-    for _ in 0..20 {
-        if !bridge_is_listening() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    }
-    start_bridge_with_host(&app, host.as_deref())
-}
-
-fn start_bridge_with_host(app: &AppHandle, host: Option<&str>) -> Result<String, String> {
+pub fn start_bridge(app: AppHandle) -> Result<String, String> {
     let mut owned = owned_bridge().lock().unwrap();
     if let Some(child) = owned.as_mut() {
         if child.try_wait().ok().flatten().is_none() {
@@ -113,7 +80,7 @@ fn start_bridge_with_host(app: &AppHandle, host: Option<&str>) -> Result<String,
 
     let sidecar = bundled_sidecar();
     let mut candidates: Vec<PathBuf> = sidecar.iter().cloned().collect();
-    candidates.extend(platform::bridge_candidates(app));
+    candidates.extend(platform::bridge_candidates(&app));
 
     for path in candidates {
         if !path.is_file() {
@@ -127,10 +94,6 @@ fn start_bridge_with_host(app: &AppHandle, host: Option<&str>) -> Result<String,
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        if let Some(host) = host.filter(|h| !h.trim().is_empty()) {
-            // Phone pairing over Wi-Fi needs the bridge on the LAN interface, not loopback.
-            command.env("DUOSUB_HOST", host.trim());
-        }
         if sidecar.as_deref() == Some(path.as_path()) {
             // ASR dylibs ship as bundle resources next to the sidecar.
             if let Ok(resources) = app.path().resource_dir() {

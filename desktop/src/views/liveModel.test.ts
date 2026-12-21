@@ -4,32 +4,16 @@ import { DEFAULT_SETTINGS } from '../store/useAppStore';
 import { DESKTOP_SOURCES, enabledSources, formatElapsed } from './liveModel';
 
 describe('desktop live view model', () => {
-  it('is the single source of truth for the device x signal matrix', () => {
-    expect(DESKTOP_SOURCES.map((source) => source.id)).toEqual([
-      'system',
-      'microphone',
-      'phone',
-      'phone-mic',
-    ]);
-    expect(DESKTOP_SOURCES.filter((source) => source.device === 'machine')).toHaveLength(2);
-    expect(DESKTOP_SOURCES.filter((source) => source.device === 'phone')).toHaveLength(2);
+  it('is the single source of truth for the source pills', () => {
+    expect(DESKTOP_SOURCES.map((source) => source.id)).toEqual(['system', 'microphone']);
   });
 
-  it('lists only the enabled signals, in stable device order', () => {
-    const base = { ...DEFAULT_SETTINGS, includeSystem: true, includePhone: true };
-    expect(enabledSources(base).map((source) => source.id)).toEqual(['system', 'phone']);
+  it('lists only the enabled signals, in stable order', () => {
+    const none = { ...DEFAULT_SETTINGS, includeSystem: false, includeMicrophone: false };
+    expect(enabledSources(none)).toEqual([]);
 
-    const all = {
-      ...base,
-      includeMicrophone: true,
-      includePhoneMic: true,
-    };
-    expect(enabledSources(all).map((source) => source.id)).toEqual([
-      'system',
-      'microphone',
-      'phone',
-      'phone-mic',
-    ]);
+    const all = { ...none, includeSystem: true, includeMicrophone: true };
+    expect(enabledSources(all).map((source) => source.id)).toEqual(['system', 'microphone']);
   });
 
   it('formats elapsed time as mm:ss and never goes negative', () => {

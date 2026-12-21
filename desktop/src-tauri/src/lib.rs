@@ -1,12 +1,11 @@
 mod bridge;
 mod commands;
 mod hotkeys;
-mod phone_audio;
 mod platform;
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{Emitter, Manager};
+use tauri::Emitter;
 use tauri_plugin_global_shortcut::ShortcutState;
 
 pub fn run() {
@@ -43,7 +42,6 @@ pub fn run() {
         .plugin(shortcut_plugin)
         .setup(|app| {
             let handle = app.handle().clone();
-            app.manage(phone_audio::PhoneAudio::default());
 
             let show_item = MenuItem::with_id(app, "show", "Cài đặt", true, None::<&str>)?;
             let start_item = MenuItem::with_id(app, "start_stop", "Bật / tắt phụ đề", true, None::<&str>)?;
@@ -99,7 +97,6 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::host_info,
-            commands::lan_ip,
             commands::show_overlay,
             commands::toggle_caption_window,
             commands::open_settings_window,
@@ -108,15 +105,10 @@ pub fn run() {
             commands::check_updates,
             bridge::start_bridge,
             commands::app_version,
-            bridge::restart_bridge,
             commands::bridge_request,
             commands::http_text,
             commands::mic_volume,
             commands::set_mic_volume,
-            phone_audio::start_phone_audio,
-            phone_audio::stop_phone_audio,
-            phone_audio::phone_audio_running,
-            phone_audio::phone_usb_device,
         ])
         .on_window_event(|window, event| {
             if window.label() == "main" {
@@ -133,10 +125,9 @@ pub fn run() {
 
     // Handle quit from every path (tray Quit, Cmd+Q, dock Quit, OS logout). Stop the bridge
     // session BEFORE the process ends so no microphone/system capture survives the app.
-    app.run(|app, event| {
+    app.run(|_app, event| {
         if let tauri::RunEvent::ExitRequested { .. } = event {
             bridge::stop_session_before_exit();
-            phone_audio::stop_on_exit(app);
         }
     });
 }

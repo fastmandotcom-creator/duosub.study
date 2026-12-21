@@ -72,16 +72,15 @@ Phone audio can still reach the bridge with no app at all:
 - `GET /phone` serves a microphone page from the bridge itself (open it in the phone's browser:
   `adb reverse` over USB, or the LAN URL after opting into LAN binding).
 - `POST /ingest/audio` accepts 16 kHz mono PCM16 from any producer.
-- The `/pair` page (Settings → Pair phone) shows the bridge address to type on the phone.
+- The bridge's `/pair` page shows the address to type on the phone.
 
 The bridge tags ingested events with `origin: "phone"` and runs the same VAD/ASR pipeline.
 
 Some apps set `FLAG_NO_SYSTEM_CAPTURE`, so playback capture can never hear them. The open-source
 bypass is `REMOTE_SUBMIX` with shell privileges, which is what scrcpy does for
-`--audio-source=output`. The pairing panel can spawn
-`scrcpy --no-video --audio-source=output`: the phone's whole output plays on the Mac (the phone
-speaker is muted while it runs) and the normal system-audio session captions it. Verified:
-scrcpy recorded Brave's YouTube audio at max -10.7 dB.
+`--audio-source=output`. Run `scrcpy --no-video --audio-source=output` yourself: the phone's whole
+output plays on the Mac (the phone speaker is muted while it runs) and the normal system-audio
+session captions it. Verified: scrcpy recorded Brave's YouTube audio at max -10.7 dB.
 
 ### Phase 3 — multi-source UI
 

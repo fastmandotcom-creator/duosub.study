@@ -1,5 +1,4 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { PairPhonePanel } from '../components/PairPhonePanel';
 import { useAppStore } from '../store/useAppStore';
 import { translate } from '../i18n';
 import type { TranslationProvider } from '../translation/types';
@@ -117,13 +116,6 @@ export function SettingsView() {
           <span>{t('bridgeUrl')}</span>
           <input value={settings.bridgeUrl} onChange={(e) => setSettings({ bridgeUrl: e.target.value })} />
         </label>
-      </Section>
-
-      <Section
-        title="Ghép nối điện thoại"
-        subtitle="Quét mã QR bằng điện thoại để mở trang ghép nối của bridge và tự điền địa chỉ."
-      >
-        <PairPhonePanel />
       </Section>
 
       <Section title={t('translator')} subtitle="Chỉ văn bản đã nhận dạng được gửi đi; audio không rời máy.">

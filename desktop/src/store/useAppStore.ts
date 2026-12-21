@@ -161,7 +161,7 @@ let bridgeSpawnAttempted = false;
 let leaseTimer: ReturnType<typeof setInterval> | null = null;
 /**
  * The user wants captions running. Set on a successful start, cleared by stop() or a bridge
- * `session_stopped`. A bridge restart (Wi-Fi/host toggle, update, crash) must not look like a
+ * `session_stopped`. A bridge restart (update, crash) must not look like a
  * user stop: it keeps this flag so the session is resumed automatically.
  */
 let desiredSession = false;

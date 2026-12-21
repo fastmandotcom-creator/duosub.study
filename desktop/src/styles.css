@@ -126,7 +126,8 @@ input[type='range'] { padding: 0; accent-color: var(--accent); }
 .badge { font-size: 10px; padding: 2px 7px; border-radius: 999px; background: #242a38; color: var(--muted); }
 .badge.live { background: #3a2f16; color: var(--warn); }
 .caption-source { color: var(--muted); font-size: 13px; line-height: 1.5; }
-.caption-translated { font-size: 16px; font-weight: 550; line-height: 1.5; margin-top: 3px; }
+/* One typographic scale: the translation is the same small size as the source line. */
+.caption-translated { font-size: 13px; font-weight: 400; line-height: 1.5; margin-top: 2px; }
 .arrow { color: var(--accent); }
 .typing-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-left: 6px; animation: pulse 1s infinite; }
 .empty-state { display: grid; place-items: center; text-align: center; padding: 72px 24px; color: var(--muted); }

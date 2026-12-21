@@ -150,6 +150,9 @@ pub struct HealthResponse {
 
 /// Stable warning code: the microphone could not open, so the session runs on system audio only.
 pub const WARNING_MICROPHONE_UNAVAILABLE: &str = "microphone-unavailable";
+/// Stable warning code: the speaker-embedding model was configured but could not load, so this
+/// session has no speaker labels (the captions themselves still run).
+pub const WARNING_DIARIZATION_UNAVAILABLE: &str = "diarization-unavailable";
 
 /// Live session status inside the health payload.
 #[derive(Debug, Clone, Serialize, PartialEq)]

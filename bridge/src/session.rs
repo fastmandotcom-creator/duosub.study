@@ -30,7 +30,8 @@ use crate::bus::EventBus;
 use crate::config::BridgeConfig;
 use crate::contract::{
     segment_payload, BridgeEvent, EventBody, HealthResponse, PcmFramePayload, PollResponse,
-    SegmentPayload, SessionMeta, SessionStatus, StartRequest, WARNING_MICROPHONE_UNAVAILABLE,
+    SegmentPayload, SessionMeta, SessionStatus, StartRequest, WARNING_DIARIZATION_UNAVAILABLE,
+    WARNING_MICROPHONE_UNAVAILABLE,
 };
 use crate::turn::TurnTracker;
 
@@ -644,6 +645,9 @@ pub fn start_session(
         ))
     };
 
+    // A diarizer that cannot load must be VISIBLE, not a silent eprintln: the sidecar's stderr is
+    // discarded, so the session carries the stable warning code instead.
+    let mut diarization_warning: Option<&'static str> = None;
     if apple_streaming {
         if cfg.diarize.is_some() {
             eprintln!(
@@ -659,13 +663,17 @@ pub fn start_session(
                 Err(e) => {
                     eprintln!(
                         "duosub-bridge: live diarizer load failed ({e:?}); skipping speaker labels"
-                    )
+                    );
+                    diarization_warning = Some(WARNING_DIARIZATION_UNAVAILABLE);
                 }
             }
         }
     }
 
-    let (streams, warnings) = open_streams(&req.sources, req.mic_device.as_deref())?;
+    let (streams, mut warnings) = open_streams(&req.sources, req.mic_device.as_deref())?;
+    if let Some(code) = diarization_warning {
+        warnings.push(code.to_owned());
+    }
     let stream_names: Vec<String> = streams
         .iter()
         .map(|(source, kind)| stream_name(kind, &source.info().name))

@@ -80,6 +80,8 @@ export const en = {
   done: 'Start using DuoSub',
   warnings: 'Warnings',
   micUnavailable: "This computer's microphone is unavailable — running on system audio only.",
+  diarizationUnavailable:
+    'Speaker labels could not start (the speaker model failed to load) — captions still run without them.',
   appleSpeechUnsupported: 'Apple Speech is not available on this Mac.',
   familyAutoRouted: 'Apple Speech cannot transcribe this language here — switched to Whisper medium.',
   notSupportedOffline: 'On-device translation is not bundled in this build. Choose Gemini or OpenAI.',
@@ -191,6 +193,8 @@ export const vi: Record<TranslationKey, string> = {
   done: 'Bắt đầu dùng DuoSub',
   warnings: 'Cảnh báo',
   micUnavailable: 'Không mở được micro của máy tính này — chỉ dùng âm thanh hệ thống.',
+  diarizationUnavailable:
+    'Không bật được nhãn người nói (model giọng nói lỗi khi tải) — phụ đề vẫn chạy bình thường.',
   appleSpeechUnsupported: 'Apple Speech không khả dụng trên Mac này.',
   familyAutoRouted: 'Apple Speech không nhận ngôn ngữ này — đã tự chuyển sang Whisper medium.',
   notSupportedOffline: 'Bản phát hành này không kèm dịch on-device. Hãy chọn Gemini hoặc OpenAI.',

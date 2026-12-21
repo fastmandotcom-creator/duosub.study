@@ -140,7 +140,7 @@ export const DEFAULT_SETTINGS: Settings = {
   fallbackToMicrophone: false,
 };
 
-const APP_VERSION = '1.3.40';
+const APP_VERSION = '1.3.41';
 const STREAM_KEY = 'duosub.desktop.v1';
 
 /** Before the native shell answers, the UA is the only host hint available. */
@@ -196,6 +196,8 @@ function mapWarning(code: string, locale: Locale): string {
   switch (code) {
     case 'microphone-unavailable':
       return translate(locale, 'micUnavailable');
+    case 'diarization-unavailable':
+      return translate(locale, 'diarizationUnavailable');
     default:
       return code;
   }
@@ -652,6 +654,18 @@ export const useAppStore = create<AppState>()(
               health: health === null ? null : { ...health, family, supported_languages: supported },
               lastError: '',
             });
+            // The bridge builds its engine at session start, so a running session keeps the OLD
+            // model (observed: switching to SenseVoice showed no speaker labels until restart).
+            // Restart silently, keeping the transcript, exactly like a source change.
+            if (get().sessionActive) {
+              restartInProgress = true;
+              try {
+                await get().stop();
+                await get().start();
+              } finally {
+                restartInProgress = false;
+              }
+            }
           } catch (error) {
             set({ lastError: error instanceof Error ? error.message : String(error) });
           }

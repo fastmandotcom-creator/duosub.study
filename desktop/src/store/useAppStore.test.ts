@@ -248,6 +248,24 @@ describe('useAppStore session recovery after a bridge restart', () => {
     expect(startBodies.at(-1)?.sources).toEqual(['system', 'microphone']);
   });
 
+  it('restarts a running session when the ASR model changes, so the new model applies', async () => {
+    await useAppStore.getState().start();
+    expect(startCalls).toBe(1);
+
+    await useAppStore.getState().selectFamily('sense-voice');
+
+    // The bridge builds its engine at session start: without the restart the old family keeps
+    // running (observed: SenseVoice selected but no speaker labels until a manual stop/start).
+    expect(startCalls).toBe(2);
+    expect(useAppStore.getState().sessionActive).toBe(true);
+    expect(useAppStore.getState().settings.family).toBe('sense-voice');
+  });
+
+  it('does not start a session just because the model changed while idle', async () => {
+    await useAppStore.getState().selectFamily('sense-voice');
+    expect(startCalls).toBe(0);
+  });
+
   it('keeps the transcript and clock through a source-toggle restart', async () => {
     await useAppStore.getState().start();
     useAppStore.getState().handleEvent(externalSegment({ seq: 1, final: true, text: 'first line' }));

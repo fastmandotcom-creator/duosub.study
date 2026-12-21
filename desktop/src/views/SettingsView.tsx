@@ -121,7 +121,7 @@ export function SettingsView() {
 
       <Section
         title="Ghép nối điện thoại"
-        subtitle="Quét mã QR bằng camera điện thoại để tự điền địa chỉ bridge trong app DuoSub."
+        subtitle="Quét mã QR bằng điện thoại để mở trang ghép nối của bridge và tự điền địa chỉ."
       >
         <PairPhonePanel />
       </Section>

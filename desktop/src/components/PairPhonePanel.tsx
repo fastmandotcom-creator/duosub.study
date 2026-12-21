@@ -56,8 +56,8 @@ export function PairPhonePanel() {
           <PairingQr text={pairUrl} size={168} />
           <code>{bridgeUrl}</code>
           <small className="muted">
-            Quét QR bằng camera điện thoại → trang ghép nối → mở app DuoSub (hoặc dán địa chỉ vào
-            ô Bridge URL trong app).
+            Quét QR bằng camera điện thoại → mở trang ghép nối → mở trang /phone trên điện thoại
+            để gửi âm thanh về máy.
           </small>
         </div>
       )}
@@ -66,8 +66,8 @@ export function PairPhonePanel() {
       )}
       {!settings.pairingLan && (
         <p className="muted">
-          Hoặc dùng cáp USB: chạy <code>adb reverse tcp:4499 tcp:4499</code> và đặt Bridge URL trên
-          điện thoại là <code>http://127.0.0.1:4499</code>.
+          Hoặc dùng cáp USB: chạy <code>adb reverse tcp:4499 tcp:4499</code> rồi mở
+          <code>http://127.0.0.1:4499/phone</code> trên điện thoại.
         </p>
       )}
 

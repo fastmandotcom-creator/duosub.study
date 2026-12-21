@@ -60,46 +60,28 @@ The bridge now accepts external captions without a capture session:
   phone: `adb reverse tcp:4499 tcp:4499`, open `http://127.0.0.1:4499/phone`, tap start, allow
   the mic. Chrome's speech engine sends recognised text to `/ingest`.
 - Verified end to end on a Nokia C32: spoken sentence → partial captions reached the bridge.
-  The web engine is a stopgap producer; the companion app below is the offline/accurate path.
 
-### Phase 2 — DuoSub Mobile companion (best practice)
+### Phase 2 — Android companion (retired)
 
-A small Android app owned by this project:
+The product is computer-only now, so the Android companion app was removed from this repository
+(it stays in git history up to tag `mobile-v0.3.6`). Neither the bridge nor the desktop depends
+on it.
 
-1. `MediaProjection` captures meeting playback audio (and optionally the mic).
-2. 16 kHz mono PCM (or Opus) is streamed to the bridge over WebSocket.
-3. Transport:
-   - **USB:** `adb reverse tcp:4499 tcp:4499` → the app posts to `127.0.0.1:4499`.
-   - **Wi-Fi:** QR pairing (implemented in desktop 1.3.0 / mobile 0.3.0): the desktop shows a
-     QR that opens the bridge's `/pair` page (Settings → Pair phone); the page shows
-     `http://<lan-ip>:4499` and a `duosub://pair?url=...` button the phone app handles. The phone
-     can reach the Mac only after the user opts into LAN binding, which restarts the bridge on
-     `0.0.0.0`. Token auth stays available through the bridge's `DUOSUB_TOKEN`, but the QR does
-     not provision a token yet.
-4. The bridge tags events with `origin: "phone"` and runs the same VAD/ASR pipeline.
+Phone audio can still reach the bridge with no app at all:
 
-Why our own app instead of gluing OSS tools: no existing OSS reliably extracts caption text or
-streams meeting audio into an arbitrary local hub; scrcpy is a debug tool, not a product transport.
+- `GET /phone` serves a microphone page from the bridge itself (open it in the phone's browser:
+  `adb reverse` over USB, or the LAN URL after opting into LAN binding).
+- `POST /ingest/audio` accepts 16 kHz mono PCM16 from any producer.
+- The `/pair` page (Settings → Pair phone) shows the bridge address to type on the phone.
 
-Implemented so far: `mobile/` (built without Gradle) is **audio-only**. The phone sends app
-audio to `POST /ingest/audio` (base64 mono PCM16 at 16 kHz) through MediaProjection, which feeds
-a `phone` audio source through the normal VAD + ASR pipeline. The AccessibilityService no longer
-reads other apps' screen text (`canRetrieveWindowContent="false"`): it only hosts the floating
-overlay, which mirrors the bridge's `/events` SSE stream so the Mac's captions appear back on the
-phone. Verified end to end: phone audio → USB (`adb reverse`) → Mac ASR → `/events` → overlay.
+The bridge tags ingested events with `origin: "phone"` and runs the same VAD/ASR pipeline.
 
-MediaProjection playback capture is implemented too (foreground service + consent). Verified
-with a capturable app: captured PCM peaked at ~26000 and the Mac transcribed "The quick brown fox
-jumps over the lazy dog." Apps that opt out of playback capture (Chrome was measured at peak 0 for
-35s while playing) stay silent by Android policy; a meeting app that allows capture works the same
-way.
-
-Some apps go further and set `FLAG_NO_SYSTEM_CAPTURE` (Brave does): MediaProjection can never
-hear them. The only open-source bypass is `REMOTE_SUBMIX` with shell privileges, which is what
-scrcpy does for `--audio-source=output`. The pairing panel can spawn
+Some apps set `FLAG_NO_SYSTEM_CAPTURE`, so playback capture can never hear them. The open-source
+bypass is `REMOTE_SUBMIX` with shell privileges, which is what scrcpy does for
+`--audio-source=output`. The pairing panel can spawn
 `scrcpy --no-video --audio-source=output`: the phone's whole output plays on the Mac (the phone
 speaker is muted while it runs) and the normal system-audio session captions it. Verified:
-scrcpy recorded Brave's YouTube audio at max -10.7 dB while MediaProjection captured silence.
+scrcpy recorded Brave's YouTube audio at max -10.7 dB.
 
 ### Phase 3 — multi-source UI
 

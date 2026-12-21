@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="app_name">DuoSub Mobile</string>
-    <string name="service_desc">Hiện overlay phụ đề nổi trên điện thoại. Không đọc nội dung màn hình của app khác.</string>
-</resources>

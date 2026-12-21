@@ -9,3 +9,4 @@ mobile/build/
 desktop/src-tauri/binaries/
 desktop/src-tauri/resources/
 desktop/.vite/
+desktop/src-tauri/gen/

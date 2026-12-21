@@ -31,6 +31,11 @@ nothing waits for a turn to close before a caption is shown. The desktop shows
 the speaker chip once per turn; the extension carries `turn` in queue metadata
 while keeping one translated row per utterance.
 
+Apple Speech gets **no turns**: its streaming timestamps are a cursor over the
+fed stream (the next `t0` equals the previous `t1`, padded past the real speech
+end), so a gap-based rule would merge a whole meeting into one block. Its rows
+stay single, which is honest.
+
 ## What is on by default
 
 - **Silero VAD**: embedded in the bridge binary, materialized once at

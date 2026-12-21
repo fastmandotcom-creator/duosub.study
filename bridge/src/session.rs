@@ -698,7 +698,6 @@ pub fn start_session(
                 language.clone(),
                 Arc::clone(&counter),
                 Arc::clone(&next_segment_id),
-                Arc::clone(&turns),
             );
             sessions.push(Session::spawn_streaming(engine, source, sink, None, kind));
         }
@@ -903,13 +902,15 @@ fn batch_event_sink(
     })
 }
 
+/// Sink for the Apple Speech streaming path. No turn ids here on purpose: Apple's streaming
+/// timestamps are a cursor over the fed stream (the next t0 equals the previous t1, padded past
+/// the real speech end), so a gap-based turn rule would merge a whole meeting into one block.
 fn streaming_event_sink(
     bus: EventBus,
     session_id: String,
     language: String,
     segment_count: Arc<AtomicU64>,
     next_segment_id: Arc<AtomicU64>,
-    turns: Arc<Mutex<TurnTracker>>,
 ) -> wisp_pipeline::EventSink {
     let mut active_segment: Option<(u64, u64)> = None;
     Box::new(move |event| {
@@ -927,12 +928,10 @@ fn streaming_event_sink(
                 active_segment = None;
             }
             segment_count.fetch_add(1, Ordering::Relaxed);
-            let mut payload = segment_payload(&session_id, &segment, &language);
-            assign_turn(&turns, &mut payload);
             bus.publish(&BridgeEvent {
                 seq: 0,
                 ts: now_ms(),
-                body: EventBody::Segment(payload),
+                body: EventBody::Segment(segment_payload(&session_id, &segment, &language)),
             });
         }
     })
@@ -1259,14 +1258,12 @@ mod auto_language_tests {
         let bus = EventBus::new();
         let counter = Arc::new(AtomicU64::new(0));
         let next_id = Arc::new(AtomicU64::new(0));
-        let turns = Arc::new(Mutex::new(TurnTracker::new()));
         let mut system_sink = streaming_event_sink(
             bus.clone(),
             "session".to_owned(),
             "en".to_owned(),
             Arc::clone(&counter),
             Arc::clone(&next_id),
-            Arc::clone(&turns),
         );
         let mut microphone_sink = streaming_event_sink(
             bus.clone(),
@@ -1274,7 +1271,6 @@ mod auto_language_tests {
             "en".to_owned(),
             Arc::clone(&counter),
             Arc::clone(&next_id),
-            Arc::clone(&turns),
         );
 
         let segment = |id, source, status| {
@@ -1316,10 +1312,9 @@ mod auto_language_tests {
                 _ => panic!("expected a segment event"),
             })
             .collect();
-        assert_eq!(
-            events,
-            vec![(0, None), (1, None), (0, Some(1)), (1, Some(2))]
-        );
+        // Apple's streaming timestamps are cursor-based, so this path deliberately emits no
+        // turns; a gap-based grouping would merge unrelated speakers.
+        assert_eq!(events, vec![(0, None), (1, None), (0, None), (1, None)]);
         assert_eq!(counter.load(Ordering::Relaxed), 4);
     }
 

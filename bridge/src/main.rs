@@ -5,11 +5,13 @@
 //! `GET /events`. Everything else (audio capture, VAD, ASR, diarization) is Wisp's.
 
 mod api;
+mod assets;
 mod bus;
 mod config;
 mod contract;
 mod platform;
 mod session;
+mod turn;
 
 use config::BridgeConfig;
 use session::AsrModel;

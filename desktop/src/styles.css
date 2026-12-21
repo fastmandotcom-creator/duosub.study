@@ -113,6 +113,9 @@ input[type='range'] { padding: 0; accent-color: var(--accent); }
   background: var(--panel); border: 1px solid var(--line); border-radius: 14px; min-height: 120px;
   flex: 1 1 auto; overflow-y: auto; padding: 8px;
 }
+/* A turn is one visual block: the speaker chip is shown once at its top. */
+.caption-turn { display: flex; flex-direction: column; gap: 2px; margin-bottom: 6px; }
+.caption-turn .caption-row + .caption-row { padding-left: 28px; opacity: .92; }
 .caption-row { padding: 13px 16px; border-radius: 10px; border-left: 3px solid transparent; }
 .caption-row:nth-child(odd) { background: #151923; }
 .caption-row.final { border-left-color: var(--accent); }
@@ -156,6 +159,7 @@ input[type='range'] { padding: 0; accent-color: var(--accent); }
 .master-toggle { min-width: 148px; }
 .session-hint { font-size: 11px; color: var(--muted); line-height: 1.4; }
 
+.source-capability { display: block; margin: 2px 0 10px; color: var(--muted); }
 .source-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .source-device { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
 .device-name { font-size: 11px; color: var(--muted); width: 100%; }

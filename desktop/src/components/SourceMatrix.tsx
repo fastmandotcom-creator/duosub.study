@@ -22,6 +22,7 @@ export function SourceMatrix() {
   const micLevel = useAppStore((s) => s.micLevel);
   const micActive = useAppStore((s) => s.micActive);
   const host = useAppStore((s) => s.host);
+  const health = useAppStore((s) => s.health);
 
   const t = (key: Parameters<typeof translate>[1]) => translate(settings.locale, key);
   const machineName = t(host === 'macos' ? 'deviceMac' : 'deviceComputer');
@@ -47,6 +48,11 @@ export function SourceMatrix() {
         <h2>{t('sourcesSection')}</h2>
         <small>{t('sourcesHint')}</small>
       </div>
+      {health?.diarization !== undefined && (
+        <small className="source-capability">
+          {health.diarization ? t('speakerLabelsOn') : t('speakerLabelsOff')}
+        </small>
+      )}
       <div className="source-grid">
         <div className="source-device">
           <span className="device-name">{machineName}</span>

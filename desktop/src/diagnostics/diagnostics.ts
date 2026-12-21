@@ -34,6 +34,8 @@ export function buildDiagnosticReport(ctx: DiagnosticContext): string {
     line('supported languages', (health?.supported_languages ?? []).join(', ') || 'none'),
     line('system audio', health?.system_audio ?? 'unknown'),
     line('apple speech', health?.apple_speech_available ?? 'unknown'),
+    line('diarization', health?.diarization ?? 'unknown'),
+    line('vad', health?.vad ?? 'unknown'),
     line('session active', health?.session?.active ?? false),
     line('session warnings', (health?.session?.warnings ?? []).join(', ') || 'none'),
     line('rows in memory', ctx.rowsInMemory),

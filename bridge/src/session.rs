@@ -30,8 +30,9 @@ use crate::bus::EventBus;
 use crate::config::BridgeConfig;
 use crate::contract::{
     segment_payload, BridgeEvent, EventBody, HealthResponse, PcmFramePayload, PollResponse,
-    SessionMeta, SessionStatus, StartRequest, WARNING_MICROPHONE_UNAVAILABLE,
+    SegmentPayload, SessionMeta, SessionStatus, StartRequest, WARNING_MICROPHONE_UNAVAILABLE,
 };
+use crate::turn::TurnTracker;
 
 /// A resolved ASR model: its on-disk directory plus the catalog family the engine dispatches on.
 pub struct AsrModel {
@@ -672,6 +673,8 @@ pub fn start_session(
 
     let session_id = uuid::Uuid::now_v7().to_string();
     let counter = Arc::new(AtomicU64::new(0));
+    // One turn sequence per session, shared by every stream's sink so ids never collide.
+    let turns = Arc::new(Mutex::new(TurnTracker::new()));
     let session = if apple_streaming {
         // Apple Speech consumes one audio timeline per engine. Build all engines before spawning
         // any capture thread, so a failed engine initialization cannot leave a partial session up.
@@ -695,6 +698,7 @@ pub fn start_session(
                 language.clone(),
                 Arc::clone(&counter),
                 Arc::clone(&next_segment_id),
+                Arc::clone(&turns),
             );
             sessions.push(Session::spawn_streaming(engine, source, sink, None, kind));
         }
@@ -717,6 +721,7 @@ pub fn start_session(
             session_id.clone(),
             language.clone(),
             Arc::clone(&counter),
+            Arc::clone(&turns),
         );
         PipelineSessions::single(Session::spawn_live_multi(live_streams, transcriber, sink))
     };
@@ -862,19 +867,37 @@ pub fn stop_session(bus: &EventBus, session: &mut LiveSession) {
     eprintln!("duosub-bridge: session {} stopped", session.id);
 }
 
+/// Groups a FINAL segment into its speaker turn (see [`TurnTracker`]). Partials are never
+/// grouped: their speaker is unknown until the utterance closes.
+fn assign_turn(turns: &Mutex<TurnTracker>, payload: &mut SegmentPayload) {
+    if !payload.is_final {
+        return;
+    }
+    // Same voice = same speaker id; without diarization the source is the honest key.
+    let key = match payload.speaker {
+        Some(speaker) => format!("{}:spk{speaker}", payload.source),
+        None => format!("{}:single", payload.source),
+    };
+    let mut tracker = turns.lock().unwrap_or_else(|poison| poison.into_inner());
+    payload.turn = Some(tracker.observe(&key, payload.t0_ms, payload.t1_ms));
+}
+
 fn batch_event_sink(
     bus: EventBus,
     session_id: String,
     language: String,
     segment_count: Arc<AtomicU64>,
+    turns: Arc<Mutex<TurnTracker>>,
 ) -> wisp_pipeline::EventSink {
     Box::new(move |event| {
         if let TranscriptEvent::Segment(segment) = event {
             segment_count.fetch_add(1, Ordering::Relaxed);
+            let mut payload = segment_payload(&session_id, &segment, &language);
+            assign_turn(&turns, &mut payload);
             bus.publish(&BridgeEvent {
                 seq: 0,
                 ts: now_ms(),
-                body: EventBody::Segment(segment_payload(&session_id, &segment, &language)),
+                body: EventBody::Segment(payload),
             });
         }
     })
@@ -886,6 +909,7 @@ fn streaming_event_sink(
     language: String,
     segment_count: Arc<AtomicU64>,
     next_segment_id: Arc<AtomicU64>,
+    turns: Arc<Mutex<TurnTracker>>,
 ) -> wisp_pipeline::EventSink {
     let mut active_segment: Option<(u64, u64)> = None;
     Box::new(move |event| {
@@ -903,10 +927,12 @@ fn streaming_event_sink(
                 active_segment = None;
             }
             segment_count.fetch_add(1, Ordering::Relaxed);
+            let mut payload = segment_payload(&session_id, &segment, &language);
+            assign_turn(&turns, &mut payload);
             bus.publish(&BridgeEvent {
                 seq: 0,
                 ts: now_ms(),
-                body: EventBody::Segment(segment_payload(&session_id, &segment, &language)),
+                body: EventBody::Segment(payload),
             });
         }
     })
@@ -961,7 +987,12 @@ pub fn poll_response(bus: &EventBus, since: u64) -> PollResponse {
 }
 
 /// `GET /health` body — built per request so the active session stays current.
-pub fn health(model: &AsrModel, active: Option<SessionStatus>, latest_seq: u64) -> HealthResponse {
+pub fn health(
+    model: &AsrModel,
+    active: Option<SessionStatus>,
+    latest_seq: u64,
+    cfg: &BridgeConfig,
+) -> HealthResponse {
     let host = crate::platform::platform_info();
     HealthResponse {
         ok: true,
@@ -983,6 +1014,10 @@ pub fn health(model: &AsrModel, active: Option<SessionStatus>, latest_seq: u64) 
             system_audio_authorization()
         },
         apple_speech_available: apple_speech_available(),
+        // Honest capability, not a promise: Apple Speech streams text without utterance audio
+        // for the diarizer, and no embedding model means no labels at all.
+        diarization: cfg.diarize.is_some() && model.family != ModelFamily::AppleSpeech,
+        vad: if cfg.silero.is_some() { "silero" } else { "energy" },
         latest_seq,
         platform: host.os.to_owned(),
         arch: host.arch.to_owned(),
@@ -1224,12 +1259,14 @@ mod auto_language_tests {
         let bus = EventBus::new();
         let counter = Arc::new(AtomicU64::new(0));
         let next_id = Arc::new(AtomicU64::new(0));
+        let turns = Arc::new(Mutex::new(TurnTracker::new()));
         let mut system_sink = streaming_event_sink(
             bus.clone(),
             "session".to_owned(),
             "en".to_owned(),
             Arc::clone(&counter),
             Arc::clone(&next_id),
+            Arc::clone(&turns),
         );
         let mut microphone_sink = streaming_event_sink(
             bus.clone(),
@@ -1237,6 +1274,7 @@ mod auto_language_tests {
             "en".to_owned(),
             Arc::clone(&counter),
             Arc::clone(&next_id),
+            Arc::clone(&turns),
         );
 
         let segment = |id, source, status| {
@@ -1270,15 +1308,18 @@ mod auto_language_tests {
             wisp_core::transcript::SegmentStatus::Final,
         ));
 
-        let ids: Vec<u64> = bus
+        let events: Vec<(u64, Option<u64>)> = bus
             .replay_after(0)
             .into_iter()
             .map(|event| match event.body {
-                EventBody::Segment(payload) => payload.segment_id,
+                EventBody::Segment(payload) => (payload.segment_id, payload.turn),
                 _ => panic!("expected a segment event"),
             })
             .collect();
-        assert_eq!(ids, vec![0, 1, 0, 1]);
+        assert_eq!(
+            events,
+            vec![(0, None), (1, None), (0, Some(1)), (1, Some(2))]
+        );
         assert_eq!(counter.load(Ordering::Relaxed), 4);
     }
 

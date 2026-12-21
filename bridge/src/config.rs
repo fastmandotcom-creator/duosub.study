@@ -6,6 +6,8 @@
 use std::env;
 use std::path::PathBuf;
 
+use crate::assets;
+
 /// The bridge's HTTP listen port. Pinned literal — renaming breaks operator scripts.
 pub const BRIDGE_HOST_ENV: &str = "DUOSUB_HOST";
 /// The bridge's HTTP listen port. Pinned literal.
@@ -76,6 +78,18 @@ fn home_dir() -> PathBuf {
         .unwrap_or_else(|_| PathBuf::from("."))
 }
 
+/// Resolves an optional model path setting: an explicit path wins, `off`/`0` disables the
+/// feature, and an unset value falls back to auto-discovery. Pure, so the policy is pinned
+/// by tests without touching the process environment.
+fn resolve_path_setting(value: Option<&str>, fallback: Option<PathBuf>) -> Option<PathBuf> {
+    const OFF: [&str; 5] = ["0", "off", "false", "none", "no"];
+    match value.map(str::trim) {
+        Some(v) if OFF.contains(&v.to_ascii_lowercase().as_str()) => None,
+        Some(v) if !v.is_empty() => Some(PathBuf::from(v)),
+        _ => fallback,
+    }
+}
+
 impl BridgeConfig {
     /// Reads configuration from the environment. The auth `token` is filled in by the binary after
     /// it is generated/loaded from the token file.
@@ -97,6 +111,22 @@ impl BridgeConfig {
             Ok(v) => !matches!(v.trim(), "0" | "false" | "no"),
         };
 
+        // Models are ON by default when they can work: the VAD is embedded in the binary and
+        // speaker embeddings ship with the diarization pack. An install that has neither still
+        // runs (energy gate, no speaker labels) and /health says so honestly. "off"/"0" opts out.
+        let silero = resolve_path_setting(
+            env::var(BRIDGE_SILERO_ENV).ok().as_deref(),
+            assets::ensure_silero_vad(&models_dir),
+        );
+        let diarization_dir = models_dir.join("diarization");
+        let diarize = resolve_path_setting(
+            env::var(BRIDGE_DIARIZE_ENV).ok().as_deref(),
+            diarization_dir
+                .join("embedding.onnx")
+                .is_file()
+                .then_some(diarization_dir),
+        );
+
         Self {
             host: env_or(BRIDGE_HOST_ENV, DEFAULT_HOST),
             port: env::var(BRIDGE_PORT_ENV)
@@ -107,14 +137,8 @@ impl BridgeConfig {
             token: String::new(), // filled in by the binary at startup
             models_dir,
             family: family.unwrap_or_else(|| DEFAULT_FAMILY.to_owned()),
-            silero: env::var(BRIDGE_SILERO_ENV)
-                .ok()
-                .map(PathBuf::from)
-                .filter(|p| p.is_file()),
-            diarize: env::var(BRIDGE_DIARIZE_ENV)
-                .ok()
-                .map(PathBuf::from)
-                .filter(|p| p.join("embedding.onnx").is_file()),
+            silero,
+            diarize,
             auto_download,
         }
     }
@@ -136,6 +160,26 @@ mod tests {
         assert_eq!(BRIDGE_DIARIZE_ENV, "DUOSUB_DIARIZE");
         assert_eq!(BRIDGE_AUTODOWNLOAD_ENV, "DUOSUB_AUTODOWNLOAD");
         assert_eq!(DEFAULT_PORT, 4499);
+    }
+
+    #[test]
+    fn explicit_model_setting_wins_and_off_disables() {
+        let discovered = || Some(PathBuf::from("/models/discovered"));
+        assert_eq!(
+            resolve_path_setting(Some("/custom/model"), discovered()),
+            Some(PathBuf::from("/custom/model"))
+        );
+        for off in ["0", "off", "OFF", "false", "none", "no"] {
+            assert_eq!(
+                resolve_path_setting(Some(off), discovered()),
+                None,
+                "expected none for {off:?}"
+            );
+        }
+        // A blank value is "unset", not "off": keep the discovered default.
+        assert_eq!(resolve_path_setting(Some(" "), discovered()), discovered());
+        assert_eq!(resolve_path_setting(None, discovered()), discovered());
+        assert_eq!(resolve_path_setting(None, None), None);
     }
 
     #[test]

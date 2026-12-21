@@ -37,6 +37,11 @@ export interface HealthResponse {
   system_audio: SystemAudioState | string;
   /** macOS 26+ SpeechAnalyzer availability. Older bridges omit it → false. */
   apple_speech_available: boolean;
+  /** Live speaker labels are actually produced (model configured AND ASR family supports it).
+   * Older bridges omit it → false, so the UI must not promise speakers. */
+  diarization?: boolean;
+  /** Segmentation backend: `silero` (neural VAD) or `energy` (fallback gate). */
+  vad?: string;
   /** Last event seq — pass as `?since=latest` to subscribe without replaying history. */
   latest_seq: number;
   /** Host platform description — clients must not infer capabilities from the OS string alone. */
@@ -91,6 +96,9 @@ export function parseHealth(v: unknown): HealthResponse | null {
     // Old bridges predate this field and were macOS-only: assume support rather than blocking them.
     system_audio_supported: typeof o.system_audio_supported === 'boolean' ? o.system_audio_supported : true,
     session: parseSessionStatus(o.session),
+    // Optional capabilities: an older bridge omits them, and the UI treats absent as unknown.
+    ...(typeof o.diarization === 'boolean' ? { diarization: o.diarization } : {}),
+    ...(asString(o.vad) !== null ? { vad: asString(o.vad)! } : {}),
   };
 }
 
@@ -156,6 +164,12 @@ export interface SegmentPayload {
   /** Committed (`true`) or still revising (`false`). Wire key stays `final`. */
   final: boolean;
   speaker?: number;
+  /**
+   * Speaker turn assigned by the bridge (1-based, per session): consecutive finals by one
+   * voice share it, so a reader can render one block per turn. Absent on partials and on
+   * producers that do not group.
+   */
+  turn?: number;
   source: 'microphone' | 'system' | 'file' | string;
   /**
    * Where the caption entered the hub when that differs from `source` (`phone`, `extension`,
@@ -229,6 +243,8 @@ function parseSegment(v: Record<string, unknown>): SegmentPayload | null {
   };
   const speaker = asNumber(v.speaker);
   if (speaker !== null) result.speaker = speaker;
+  const turn = asNumber(v.turn);
+  if (turn !== null) result.turn = turn;
   const origin = asString(v.origin);
   if (origin !== null) result.origin = origin;
   const confidence = asNumber(v.confidence);

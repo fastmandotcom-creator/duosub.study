@@ -4,6 +4,9 @@ DuoSub is a **caption hub**, not a single-capture app. The bridge is the hub; ev
 (local audio, a phone, the browser extension, a cloud ASR) feeds the same event stream, and every
 consumer (desktop caption window, extension) reads it through the same contract.
 
+Speaker labels and turn grouping are described in
+[SPEAKER_LABELS.md](SPEAKER_LABELS.md).
+
 ```
 producers                                         bridge                 consumers
 ┌──────────────────────────┐                  ┌────────────────┐    ┌─────────────────────┐

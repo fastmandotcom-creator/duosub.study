@@ -1,0 +1,64 @@
+# Speaker labels & turns
+
+DuoSub labels **who spoke** on meeting/system audio and groups consecutive
+sentences by that voice. Everything runs on this machine.
+
+## What the labels mean
+
+- `Speaker 1`, `Speaker 2`, … are **anonymous, per-session** clusters from a voice
+  embedding model (sherpa-onnx `embedding.onnx`). They are stable within one
+  session, reset on the next, and are **not** identities: nothing recognises a
+  person by name, and two similar voices can share a number.
+- The **microphone is never clustered**: it is one known person, shown as
+  “You” / “Bạn”. Feeding it into the meeting clusters would steal a speaker id
+  (especially when the mic also hears the speakers without headphones).
+- With no diarizer, or with the Apple Speech family (it streams text without
+  utterance audio), the extension falls back to `You` (mic) / `Them` (system)
+  and the desktop shows no speaker chip. `/health` reports `diarization: false`
+  so the UI never promises labels it cannot deliver.
+
+## Two units: utterance vs turn
+
+| Unit | Owner | Meaning |
+|---|---|---|
+| utterance (`segment_id`) | ASR + VAD | one final line, emitted **immediately** |
+| turn (`turn`) | bridge `TurnTracker` | consecutive utterances by the same voice |
+
+A turn continues while speaker and source stay the same, the silence gap is
+≤ **1.5 s**, and the turn is ≤ **45 s**. A turn id is additive on the wire
+(`SegmentPayload.turn`): clients that ignore it behave exactly as before, and
+nothing waits for a turn to close before a caption is shown. The desktop shows
+the speaker chip once per turn; the extension carries `turn` in queue metadata
+while keeping one translated row per utterance.
+
+## What is on by default
+
+- **Silero VAD**: embedded in the bridge binary, materialized once at
+  `~/.duosub/models/silero_vad.onnx`. It closes an utterance after 0.4 s of
+  silence (`WISP_VAD_MIN_SILENCE_SECS`, clamped 0.2–2.0), ignores blips
+  < 0.25 s and force-splits at 20 s.
+- **Diarization**: on when `~/.duosub/models/diarization/embedding.onnx`
+  exists (the model pack the app downloads for speaker ID). 1.5 s of speech is
+  needed before a *new* speaker may be created; shorter lines attach to the
+  nearest voice instead of spawning one.
+
+### Opting out / tuning
+
+| Variable | Effect |
+|---|---|
+| `DUOSUB_DIARIZE=off` | no speaker labels (a path enables it) |
+| `DUOSUB_SILERO=off` | energy gate instead of Silero |
+| `WISP_LIVE_DIARIZE_SIMILARITY` | cluster threshold (default 0.5; higher splits more) |
+| `WISP_LIVE_DIARIZE_MIN_NEW_SPEAKER_SECS` | min speech to mint a speaker (default 1.5) |
+| `WISP_VAD_MIN_SILENCE_SECS` | silence that closes an utterance (default 0.4) |
+
+## Honest limits
+
+- Overlapping speech is not separated: one utterance gets one label.
+- Short back-channels (“ok”, “vâng”) attach to the nearest voice.
+- Two people with very similar voices may merge; one person changing tone or
+  distance may split.
+- Vietnamese accuracy of the embedding model is **not yet measured** against a
+  labelled multi-speaker recording; treat labels as a reading aid, not evidence.
+- Using mic + system audio in the same room duplicates audio (echo). Prefer
+  headphones or one source in that case.

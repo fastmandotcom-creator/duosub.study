@@ -58,6 +58,11 @@ pub struct SegmentPayload {
     /// Diarized speaker index, `null` when diarization is off/unfinished.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub speaker: Option<u32>,
+    /// Speaker turn this FINAL segment belongs to (1-based, per session). Consecutive finals by
+    /// the same voice share it, so a consumer can render one block per turn. Absent on partials
+    /// and on producers that do not group.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turn: Option<u64>,
     /// Which stream produced the segment.
     pub source: &'static str,
     /// Where the caption entered the hub when that differs from `source` (`phone`, `extension`,
@@ -87,6 +92,8 @@ pub fn segment_payload(
         text: segment.text.clone(),
         is_final: matches!(segment.status, wisp_core::transcript::SegmentStatus::Final),
         speaker: segment.speaker.map(|s| s.0),
+        // Turns are assigned by the session's tracker, not here: this mapping stays pure.
+        turn: None,
         source: match segment.source {
             wisp_core::transcript::AudioSourceKind::Microphone => "microphone",
             wisp_core::transcript::AudioSourceKind::System => "system",
@@ -125,6 +132,12 @@ pub struct HealthResponse {
     /// On-device Apple Speech can run on this host (macOS 26+). Lets the UI explain an
     /// unsupported pick up front instead of failing at session start.
     pub apple_speech_available: bool,
+    /// Live speaker labels are actually produced: a speaker-embedding model is configured AND
+    /// the active ASR family can run it (Apple Speech cannot). The UI must not promise
+    /// "Speaker 1/2/3" when this is false.
+    pub diarization: bool,
+    /// Segmentation backend in use: `"silero"` (neural VAD) or `"energy"` (fallback gate).
+    pub vad: &'static str,
     /// Last event seq — clients pass it as `?since=` to subscribe live without replaying history.
     pub latest_seq: u64,
     /// Host platform description. Clients use it to show honest capability copy, not OS guesses.
@@ -271,6 +284,24 @@ mod tests {
         };
         let json = serde_json::to_string(&event).expect("serialize");
         assert_eq!(json, GOLDEN_FINAL_SEGMENT);
+    }
+
+    #[test]
+    fn turn_is_serialized_when_present_and_omitted_when_absent() {
+        let mut payload = segment_payload("s1", &final_segment(), "en");
+        assert!(payload.turn.is_none());
+        let json = serde_json::to_value(&payload).expect("serialize");
+        assert!(
+            json.get("turn").is_none(),
+            "no turn → no key (old clients unaffected)"
+        );
+
+        payload.turn = Some(3);
+        let json = serde_json::to_value(&payload).expect("serialize");
+        assert_eq!(json["turn"], 3);
+        // Additive field: nothing else on the wire changed.
+        assert_eq!(json["segment_id"], 7);
+        assert_eq!(json["speaker"], 2);
     }
 
     #[test]

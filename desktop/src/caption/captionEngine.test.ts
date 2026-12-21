@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { SegmentPayload } from '@duosub/caption-contract';
-import { applySegment, rowId, setTranslation, visibleRows, type CaptionRow } from './captionEngine';
+import {
+  applySegment,
+  groupByTurn,
+  rowId,
+  setTranslation,
+  speakerBadge,
+  visibleRows,
+  type CaptionRow,
+} from './captionEngine';
 import { applyVocabulary } from '../vocabulary/vocabulary';
 
 const segment = (overrides: Partial<SegmentPayload> = {}): SegmentPayload => ({
@@ -63,5 +71,39 @@ describe('caption engine', () => {
     for (let i = 0; i < 85; i += 1) rows = applySegment(rows, segment({ segment_id: i }), i);
     expect(rows).toHaveLength(80);
     expect(visibleRows(rows, 2).map((row) => row.segmentId)).toEqual([83, 84]);
+  });
+
+  it('carries the turn id from the wire onto the row', () => {
+    const rows = applySegment([], segment({ final: true, turn: 4 }), 1);
+    expect(rows[0].turn).toBe(4);
+  });
+
+  it('groups adjacent rows of one turn and never merges across another speaker', () => {
+    let rows: readonly CaptionRow[] = [];
+    rows = applySegment(rows, segment({ segment_id: 1, final: true, turn: 1 }), 1);
+    rows = applySegment(rows, segment({ segment_id: 2, final: true, turn: 1 }), 2);
+    rows = applySegment(rows, segment({ segment_id: 3, final: true, turn: 2 }), 3);
+    rows = applySegment(rows, segment({ segment_id: 4, final: true, turn: 1 }), 4);
+
+    expect(groupByTurn(rows).map((group) => group.rows.map((row) => row.segmentId))).toEqual([
+      [1, 2],
+      [3],
+      [4],
+    ]);
+  });
+
+  it('keeps rows without a turn as their own groups', () => {
+    let rows: readonly CaptionRow[] = [];
+    rows = applySegment(rows, segment({ segment_id: 1 }), 1);
+    rows = applySegment(rows, segment({ segment_id: 2 }), 2);
+    expect(groupByTurn(rows)).toHaveLength(2);
+  });
+
+  it('labels the mic as you and diarized speakers 1-based', () => {
+    expect(speakerBadge({ source: 'microphone' })).toEqual({ kind: 'you' });
+    expect(speakerBadge({ source: 'system', speaker: 0 })).toEqual({ kind: 'speaker', index: 1 });
+    expect(speakerBadge({ source: 'system', speaker: 2 })).toEqual({ kind: 'speaker', index: 3 });
+    expect(speakerBadge({ source: 'system' })).toBeNull();
+    expect(speakerBadge({ source: 'phone' })).toBeNull();
   });
 });

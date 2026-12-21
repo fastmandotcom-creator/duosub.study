@@ -16,6 +16,8 @@ export interface CaptionRow {
   origin?: string;
   language: string;
   speaker?: number;
+  /** Speaker turn assigned by the bridge: consecutive finals by one voice share it. */
+  turn?: number;
   t0Ms: number;
   t1Ms: number;
   seq: number;
@@ -62,9 +64,45 @@ export function applySegment(
     vocabularyApplied: text !== segment.text,
   };
   if (segment.speaker !== undefined) next.speaker = segment.speaker;
+  if (segment.turn !== undefined) next.turn = segment.turn;
 
   const updated = index === -1 ? [...rows, next] : rows.map((row, i) => (i === index ? next : row));
   return updated.length > MAX_ROWS ? updated.slice(updated.length - MAX_ROWS) : updated;
+}
+
+/** What a row's speaker chip should say. The mic is always the local user; diarized meeting
+ * audio is a 1-based anonymized index (the bridge's raw id is 0-based). */
+export type SpeakerBadge = { kind: 'speaker'; index: number } | { kind: 'you' } | null;
+
+export function speakerBadge(row: Pick<CaptionRow, 'speaker' | 'source'>): SpeakerBadge {
+  if (row.speaker !== undefined) return { kind: 'speaker', index: row.speaker + 1 };
+  if (row.source === 'microphone') return { kind: 'you' };
+  return null;
+}
+
+/** Consecutive rows of one turn, so the UI can show the speaker once for a whole block. */
+export interface CaptionTurnGroup {
+  key: string;
+  turn?: number;
+  rows: CaptionRow[];
+}
+
+/**
+ * Groups the visible rows by turn WITHOUT dropping or reordering anything: a row with no
+ * turn (partial, external producer, old bridge) is its own group. Only adjacent rows merge,
+ * because a speaker who returns later is a new turn by definition.
+ */
+export function groupByTurn(rows: readonly CaptionRow[]): CaptionTurnGroup[] {
+  const groups: CaptionTurnGroup[] = [];
+  for (const row of rows) {
+    const last = groups.at(-1);
+    if (row.turn !== undefined && last?.turn === row.turn) {
+      last.rows.push(row);
+    } else {
+      groups.push({ key: row.turn !== undefined ? `turn:${row.turn}` : row.id, turn: row.turn, rows: [row] });
+    }
+  }
+  return groups;
 }
 
 /** A line read from macOS Live Captions becomes a normal, final caption row. */

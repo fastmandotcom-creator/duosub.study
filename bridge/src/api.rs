@@ -308,7 +308,7 @@ async fn health(
         slot.session.as_ref().map(|s| s.status())
     };
     let model = state.model.read().unwrap();
-    let body: HealthResponse = build_health(&model, status, state.bus.latest_seq());
+    let body: HealthResponse = build_health(&model, status, state.bus.latest_seq(), &state.cfg);
     json_ok(serde_json::to_value(&body).unwrap_or_default())
 }
 
@@ -763,6 +763,8 @@ fn ingest_event(body: &IngestRequest, segment_id: u64, ts: u64) -> BridgeEvent {
             text: body.text.trim().to_owned(),
             is_final: body.is_final,
             speaker: None,
+            // An external producer owns its own grouping; the bridge never invents a turn for it.
+            turn: None,
             source: ingest_source(&body.source),
             origin: Some(ingest_source(&body.source).to_owned()),
             confidence: None,

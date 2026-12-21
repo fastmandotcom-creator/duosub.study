@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { translate } from '../i18n';
 import { formatTimestamp } from '../history/export';
+import { groupByTurn, speakerBadge } from '../caption/captionEngine';
 import { useAppStore } from '../store/useAppStore';
 import { SourceChip } from './SourceChip';
 
@@ -46,6 +47,8 @@ export function CaptionPanel() {
   };
 
   const visible = rows.slice(-60);
+  // One block per speaker turn: the speaker chip is shown once, not on every sentence.
+  const groups = groupByTurn(visible);
 
   return (
     <section className="control-card caption-panel" aria-label={t('outputSection')}>
@@ -69,29 +72,37 @@ export function CaptionPanel() {
             <button className="button ghost" onClick={() => setView('settings')}>{t('settingsTitle')}</button>
           </div>
         ) : (
-          visible.map((row) => (
-            <article className={`caption-row ${row.final ? 'final' : 'partial'}`} key={row.id}>
-              <div className="caption-meta">
-                <span className="caption-time">{formatTimestamp(row.t0Ms, '.')}</span>
-                <SourceChip origin={row.origin ?? row.source} />
-                {row.speaker !== undefined && <span className="badge">spk {row.speaker}</span>}
-                {!row.final && <span className="badge live">partial</span>}
-              </div>
-              {settings.showSource && <div className="caption-source">{row.sourceText}</div>}
-              <div className="caption-translated">
-                {row.translatedText !== '' ? (
-                  <>
-                    {settings.showSource && <span className="arrow">→ </span>}
-                    {row.translatedText}
-                  </>
-                ) : row.translationState === 'pending' ? (
-                  <span className="muted">…</span>
-                ) : row.translationState === 'error' ? (
-                  <span className="muted small">{t('error')}</span>
-                ) : null}
-                {row.translationState === 'streaming' && <span className="typing-dot" />}
-              </div>
-            </article>
+          groups.map((group) => (
+            <div className="caption-turn" key={group.key}>
+              {group.rows.map((row, index) => {
+                const badge = index === 0 ? speakerBadge(row) : null;
+                return (
+                  <article className={`caption-row ${row.final ? 'final' : 'partial'}`} key={row.id}>
+                    <div className="caption-meta">
+                      <span className="caption-time">{formatTimestamp(row.t0Ms, '.')}</span>
+                      <SourceChip origin={row.origin ?? row.source} />
+                      {badge?.kind === 'speaker' && <span className="badge">Speaker {badge.index}</span>}
+                      {badge?.kind === 'you' && <span className="badge you">{t('speakerYou')}</span>}
+                      {!row.final && <span className="badge live">partial</span>}
+                    </div>
+                    {settings.showSource && <div className="caption-source">{row.sourceText}</div>}
+                    <div className="caption-translated">
+                      {row.translatedText !== '' ? (
+                        <>
+                          {settings.showSource && <span className="arrow">→ </span>}
+                          {row.translatedText}
+                        </>
+                      ) : row.translationState === 'pending' ? (
+                        <span className="muted">…</span>
+                      ) : row.translationState === 'error' ? (
+                        <span className="muted small">{t('error')}</span>
+                      ) : null}
+                      {row.translationState === 'streaming' && <span className="typing-dot" />}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
           ))
         )}
         {/* The live partial stays at the BOTTOM, where the eye already is. */}

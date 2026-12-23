@@ -31,17 +31,22 @@ nothing waits for a turn to close before a caption is shown. The desktop shows
 the speaker chip once per turn; the extension carries `turn` in queue metadata
 while keeping one translated row per utterance.
 
-Apple Speech gets **no turns**: its streaming timestamps are a cursor over the
-fed stream (the next `t0` equals the previous `t1`, padded past the real speech
-end), so a gap-based rule would merge a whole meeting into one block. Its rows
-stay single, which is honest.
+Apple Speech gets **no turns**: its utterance ranges are a cursor over the fed
+stream (the next `t0` equals the previous `t1`, and the trailing padding is
+endpoint latency, not silence), so a gap-based rule would merge a whole meeting
+into one block. Its rows stay single, which is honest. Segment times still come
+from Apple's own word-level timings (the last word's end), so the clock is not
+the endpoint latency. Apple also does its own endpointing: the Silero VAD is not
+in that path, and `/health` reports `vad: "apple-speech"` while it runs.
 
 ## What is on by default
 
 - **Silero VAD**: embedded in the bridge binary, materialized once at
-  `~/.duosub/models/silero_vad.onnx`. It closes an utterance after 0.4 s of
-  silence (`WISP_VAD_MIN_SILENCE_SECS`, clamped 0.2–2.0), ignores blips
-  < 0.25 s and force-splits at 20 s.
+  `~/.duosub/models/silero_vad.onnx`. On the batch engines (SenseVoice,
+  Whisper, …) it closes an utterance after 0.4 s of silence
+  (`WISP_VAD_MIN_SILENCE_SECS`, clamped 0.2–2.0), ignores blips < 0.25 s and
+  force-splits at 20 s. Measured on meeting-like speech, 0.4 s keeps one
+  segment per sentence; 0.6 s merges adjacent sentences, 0.8 s merges more.
 - **Diarization**: on when `~/.duosub/models/diarization/embedding.onnx`
   exists (the model pack the app downloads for speaker ID). 1.5 s of speech is
   needed before a *new* speaker may be created; shorter lines attach to the

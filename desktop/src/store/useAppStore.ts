@@ -4,6 +4,7 @@ import type { BridgeEvent, HealthResponse, StartResult } from '@duosub/caption-c
 import { BridgeClient, BridgeCallError, type BridgeConnectionState } from '../bridge/BridgeClient';
 import {
   applySegment,
+  overlayRows,
   setTranslation,
   type CaptionRow,
   type TranslationState,
@@ -208,10 +209,11 @@ const id = (): string => `${Date.now().toString(36)}-${Math.random().toString(36
 export const useAppStore = create<AppState>()(
   persist(
     (set, get) => {
-      const emitCaption = () => {
+      /** Push the rolling caption window (newest rows + the live partial) to the overlay. */
+      const emitCaption = (partialText = '') => {
         const state = get();
         void emitSafe('duosub:caption', {
-          rows: state.rows.slice(-2),
+          rows: overlayRows(state.rows, partialText),
           visible: state.overlayVisible,
           showSource: state.settings.showSource,
           fontSize: state.settings.fontSize,
@@ -700,12 +702,9 @@ export const useAppStore = create<AppState>()(
                 // Partial revisions of the same utterance are a UI concern only. Keep ONE live
                 // string instead of writing every revision into the caption list / storage.
                 set({ interimText: text });
-                void emitSafe('duosub:caption', {
-                  rows: [{ translatedText: text, sourceText: text, final: false }],
-                  visible: state.overlayVisible,
-                  showSource: state.settings.showSource,
-                  fontSize: state.settings.fontSize,
-                });
+                // The overlay keeps the previous line while this one grows: a multi-sentence
+                // turn stays readable instead of each sentence erasing the one before it.
+                emitCaption(text);
                 break;
               }
               const rows = applySegment(state.rows, event, event.seq, () => text);

@@ -40,7 +40,8 @@ export interface HealthResponse {
   /** Live speaker labels are actually produced (model configured AND ASR family supports it).
    * Older bridges omit it → false, so the UI must not promise speakers. */
   diarization?: boolean;
-  /** Segmentation backend: `silero` (neural VAD) or `energy` (fallback gate). */
+  /** Segmentation backend: `silero` (neural VAD), `energy` (fallback gate), or `apple-speech`
+   * (the Apple streaming engine's own endpointing; no Wisp VAD in that path). */
   vad?: string;
   /** Last event seq — pass as `?since=latest` to subscribe without replaying history. */
   latest_seq: number;

@@ -910,9 +910,13 @@ fn batch_event_sink(
     })
 }
 
-/// Sink for the Apple Speech streaming path. No turn ids here on purpose: Apple's streaming
-/// timestamps are a cursor over the fed stream (the next t0 equals the previous t1, padded past
-/// the real speech end), so a gap-based turn rule would merge a whole meeting into one block.
+/// Sink for the Apple Speech streaming path. No turn ids here on purpose: Apple's utterance
+/// ranges are a cursor over the fed audio (the next utterance starts where the previous one
+/// ended), and the trailing padding is endpoint latency, not silence. Measured on synthesized
+/// meeting audio: real pauses of 0.5/0.85/1.8 s surfaced as gaps of 0.06/0.0/0.0 s, so a
+/// gap-based turn rule would merge a whole meeting into one block. The pipeline still stamps
+/// each segment with Apple's own word end, so timestamps are honest even though turns are not
+/// derivable.
 fn streaming_event_sink(
     bus: EventBus,
     session_id: String,
@@ -1024,7 +1028,15 @@ pub fn health(
         // Honest capability, not a promise: Apple Speech streams text without utterance audio
         // for the diarizer, and no embedding model means no labels at all.
         diarization: cfg.diarize.is_some() && model.family != ModelFamily::AppleSpeech,
-        vad: if cfg.silero.is_some() { "silero" } else { "energy" },
+        // The Apple streaming engine does its own endpointing: the Silero VAD is not in that path,
+        // so reporting "silero" while it runs would describe a pipeline that is not executing.
+        vad: if model.family == ModelFamily::AppleSpeech {
+            "apple-speech"
+        } else if cfg.silero.is_some() {
+            "silero"
+        } else {
+            "energy"
+        },
         latest_seq,
         platform: host.os.to_owned(),
         arch: host.arch.to_owned(),
@@ -1320,8 +1332,10 @@ mod auto_language_tests {
                 _ => panic!("expected a segment event"),
             })
             .collect();
-        // Apple's streaming timestamps are cursor-based, so this path deliberately emits no
-        // turns; a gap-based grouping would merge unrelated speakers.
+        // Apple's utterance ranges are a cursor over the fed audio (measured: real pauses of
+        // 0.5/0.85/1.8 s surfaced as gaps of 0.06/0.0/0.0 s), so this path deliberately emits no
+        // turns; a gap-based grouping would merge unrelated speakers. Wire ids stay stable across
+        // a partial → final of one utterance.
         assert_eq!(events, vec![(0, None), (1, None), (0, None), (1, None)]);
         assert_eq!(counter.load(Ordering::Relaxed), 4);
     }
@@ -1346,6 +1360,11 @@ mod auto_language_tests {
         assert_eq!(
             model.supported_languages(),
             &["auto", "en", "zh", "ja", "ko", "yue"]
+        );
+        // The Apple streaming path runs no Wisp VAD: /health must not claim one.
+        assert_eq!(
+            health(&model, None, 0, &test_config(models_dir)).vad,
+            "apple-speech"
         );
     }
 

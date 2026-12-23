@@ -80,7 +80,7 @@ export function speakerBadge(row: Pick<CaptionRow, 'speaker' | 'source'>): Speak
   return null;
 }
 
-/** Consecutive rows of one turn, so the UI can show the speaker once for a whole block. */
+/** Consecutive rows read as one block, so the UI can show the speaker once for a whole turn. */
 export interface CaptionTurnGroup {
   key: string;
   turn?: number;
@@ -88,21 +88,81 @@ export interface CaptionTurnGroup {
 }
 
 /**
- * Groups the visible rows by turn WITHOUT dropping or reordering anything: a row with no
- * turn (partial, external producer, old bridge) is its own group. Only adjacent rows merge,
- * because a speaker who returns later is a new turn by definition.
+ * Reading cap for rows the bridge did not group. Apple Speech cannot derive turns (its utterance
+ * ranges are a cursor over the fed audio), and external producers may not group at all; without a
+ * cap a whole meeting would become one visual block.
  */
-export function groupByTurn(rows: readonly CaptionRow[]): CaptionTurnGroup[] {
+export const MAX_UNGROUPED_BLOCK_MS = 15_000;
+
+/**
+ * Groups the visible rows into reading blocks WITHOUT dropping or reordering anything.
+ *
+ * A bridge turn is authoritative: adjacent rows sharing it form one block. Rows with no turn
+ * fall back to a block keyed by session + source + speaker, capped at
+ * {@link MAX_UNGROUPED_BLOCK_MS}. Only adjacent rows merge, because a speaker who returns later
+ * is a new turn by definition.
+ */
+export function groupForReading(rows: readonly CaptionRow[]): CaptionTurnGroup[] {
   const groups: CaptionTurnGroup[] = [];
   for (const row of rows) {
     const last = groups.at(-1);
-    if (row.turn !== undefined && last?.turn === row.turn) {
-      last.rows.push(row);
-    } else {
-      groups.push({ key: row.turn !== undefined ? `turn:${row.turn}` : row.id, turn: row.turn, rows: [row] });
+    if (row.turn !== undefined) {
+      if (last?.turn === row.turn) last.rows.push(row);
+      else groups.push({ key: `turn:${row.turn}`, turn: row.turn, rows: [row] });
+      continue;
     }
+    const head = last?.rows[0];
+    const continues =
+      last !== undefined &&
+      last.turn === undefined &&
+      head !== undefined &&
+      head.sessionId === row.sessionId &&
+      head.source === row.source &&
+      head.speaker === row.speaker &&
+      row.t1Ms - head.t0Ms <= MAX_UNGROUPED_BLOCK_MS;
+    if (continues) last.rows.push(row);
+    else groups.push({ key: row.id, turn: undefined, rows: [row] });
   }
   return groups;
+}
+
+/** How many lines the floating caption window shows at once (big-tech rolling window). */
+export const OVERLAY_ROWS = 2;
+
+/** One line of the floating caption window's payload (cross-window, so it stays plain data). */
+export interface OverlayRow {
+  translatedText: string;
+  sourceText: string;
+  final: boolean;
+  source?: string;
+  origin?: string;
+}
+
+/** The whole payload the main window pushes to the caption window. */
+export interface OverlayCaption {
+  rows: OverlayRow[];
+  visible: boolean;
+  showSource: boolean;
+  fontSize: number;
+}
+
+/**
+ * The rolling window the caption overlay shows: the newest finalized rows, with the live partial
+ * taking the last slot while it grows. Keeping the previous line on screen is what makes a
+ * multi-sentence turn readable instead of each sentence erasing the one before it.
+ */
+export function overlayRows(rows: readonly CaptionRow[], partialText = ''): OverlayRow[] {
+  const toOverlay = (row: CaptionRow): OverlayRow => ({
+    translatedText: row.translatedText,
+    sourceText: row.sourceText,
+    final: row.final,
+    ...(row.source !== undefined ? { source: row.source } : {}),
+    ...(row.origin !== undefined ? { origin: row.origin } : {}),
+  });
+  const window = rows.slice(-OVERLAY_ROWS).map(toOverlay);
+  if (partialText.trim() === '') return window;
+  const partial: OverlayRow = { translatedText: partialText, sourceText: partialText, final: false };
+  return [...window.slice(-(OVERLAY_ROWS - 1)), partial];
 }
 
 /** A line read from macOS Live Captions becomes a normal, final caption row. */

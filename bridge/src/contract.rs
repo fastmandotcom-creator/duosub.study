@@ -136,7 +136,8 @@ pub struct HealthResponse {
     /// the active ASR family can run it (Apple Speech cannot). The UI must not promise
     /// "Speaker 1/2/3" when this is false.
     pub diarization: bool,
-    /// Segmentation backend in use: `"silero"` (neural VAD) or `"energy"` (fallback gate).
+    /// Segmentation backend in use: `"silero"` (neural VAD), `"energy"` (fallback gate), or
+    /// `"apple-speech"` (the Apple streaming engine's own endpointing; no Wisp VAD in that path).
     pub vad: &'static str,
     /// Last event seq — clients pass it as `?since=` to subscribe live without replaying history.
     pub latest_seq: u64,

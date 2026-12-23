@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { translate } from '../i18n';
 import { formatTimestamp } from '../history/export';
-import { groupByTurn, speakerBadge } from '../caption/captionEngine';
+import { groupForReading, speakerBadge } from '../caption/captionEngine';
 import { useAppStore } from '../store/useAppStore';
 import { SourceChip } from './SourceChip';
 
@@ -47,8 +47,9 @@ export function CaptionPanel() {
   };
 
   const visible = rows.slice(-60);
-  // One block per speaker turn: the speaker chip is shown once, not on every sentence.
-  const groups = groupByTurn(visible);
+  // One block per speaker turn (or per capped reading block when the bridge has no turns): the
+  // speaker chip is shown once, not on every sentence.
+  const groups = groupForReading(visible);
 
   return (
     <section className="control-card caption-panel" aria-label={t('outputSection')}>

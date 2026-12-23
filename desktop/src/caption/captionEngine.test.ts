@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { SegmentPayload } from '@duosub/caption-contract';
 import {
   applySegment,
-  groupByTurn,
+  groupForReading,
+  MAX_UNGROUPED_BLOCK_MS,
+  overlayRows,
   rowId,
   setTranslation,
   speakerBadge,
@@ -85,18 +87,48 @@ describe('caption engine', () => {
     rows = applySegment(rows, segment({ segment_id: 3, final: true, turn: 2 }), 3);
     rows = applySegment(rows, segment({ segment_id: 4, final: true, turn: 1 }), 4);
 
-    expect(groupByTurn(rows).map((group) => group.rows.map((row) => row.segmentId))).toEqual([
+    expect(groupForReading(rows).map((group) => group.rows.map((row) => row.segmentId))).toEqual([
       [1, 2],
       [3],
       [4],
     ]);
   });
 
-  it('keeps rows without a turn as their own groups', () => {
+  it('groups rows without a turn by source, and splits on a source change or the reading cap', () => {
     let rows: readonly CaptionRow[] = [];
-    rows = applySegment(rows, segment({ segment_id: 1 }), 1);
-    rows = applySegment(rows, segment({ segment_id: 2 }), 2);
-    expect(groupByTurn(rows)).toHaveLength(2);
+    rows = applySegment(rows, segment({ segment_id: 1, t0_ms: 0, t1_ms: 2_000 }), 1);
+    rows = applySegment(rows, segment({ segment_id: 2, t0_ms: 2_100, t1_ms: 4_000 }), 2);
+    expect(groupForReading(rows).map((group) => group.rows.map((row) => row.segmentId))).toEqual([[1, 2]]);
+
+    // A different capture stream is a different block.
+    rows = applySegment(rows, segment({ segment_id: 3, source: 'microphone', t0_ms: 4_100, t1_ms: 5_000 }), 3);
+    expect(groupForReading(rows).map((group) => group.rows.length)).toEqual([2, 1]);
+
+    // The cap bounds a monologue: a row past MAX_UNGROUPED_BLOCK_MS from the block head starts a new one.
+    rows = applySegment(
+      rows,
+      segment({ segment_id: 4, source: 'microphone', t0_ms: 5_100, t1_ms: 4_100 + MAX_UNGROUPED_BLOCK_MS + 1 }),
+      4,
+    );
+    expect(groupForReading(rows).map((group) => group.rows.map((row) => row.segmentId))).toEqual([
+      [1, 2],
+      [3],
+      [4],
+    ]);
+  });
+
+  it('keeps the previous line in the overlay window while a partial grows', () => {
+    let rows: readonly CaptionRow[] = applySegment([], segment({ segment_id: 1, final: true, text: 'one' }), 1);
+    expect(overlayRows(rows).map((row) => row.sourceText)).toEqual(['one']);
+    expect(overlayRows(rows, 'two').map((row) => row.sourceText)).toEqual(['one', 'two']);
+
+    rows = applySegment(rows, segment({ segment_id: 2, final: true, text: 'two' }), 2);
+    expect(overlayRows(rows).map((row) => row.sourceText)).toEqual(['one', 'two']);
+
+    // Never more than two lines: the window rolls.
+    rows = applySegment(rows, segment({ segment_id: 3, final: true, text: 'three' }), 3);
+    expect(overlayRows(rows).map((row) => row.sourceText)).toEqual(['two', 'three']);
+    expect(overlayRows(rows, 'four').map((row) => row.sourceText)).toEqual(['three', 'four']);
   });
 
   it('labels the mic as you and diarized speakers 1-based', () => {

@@ -329,6 +329,8 @@ button.source-pill:hover { color: var(--text); border-color: var(--muted); }
 .overlay-body::-webkit-scrollbar { width: 6px; }
 .overlay-body::-webkit-scrollbar-thumb { background: #ffffff2e; border-radius: 999px; }
 .overlay-body::-webkit-scrollbar-track { background: transparent; }
+.overlay-entry + .overlay-entry { margin-top: 4px; }
+.overlay-entry.previous .overlay-line { opacity: .6; font-weight: 500; }
 .overlay-line { font-weight: 650; text-shadow: 0 2px 8px #000; overflow-wrap: anywhere; }
 .overlay-source { font-size: .72em; color: #aab3c5; margin-top: 3px; overflow-wrap: anywhere; }
 .overlay-empty { color: rgba(255,255,255,.78); font-size: .76em; font-style: italic; }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { SourceChip } from '../components/SourceChip';
 import { emitSafe, listenSafe } from '../platform/tauri';
+import type { OverlayCaption } from '../caption/captionEngine';
 import { clampGeometry, type CaptionGeometry } from './geometry';
 
 const GEOMETRY_KEY = 'duosub:caption-geometry:v2';
@@ -23,21 +24,6 @@ function savedTargetLanguage(): string {
     return 'vi';
   }
 }
-
-interface OverlayCaption {
-  rows: Array<{
-    translatedText: string;
-    sourceText: string;
-    final: boolean;
-    source?: string;
-    origin?: string;
-  }>;
-  visible: boolean;
-  showSource: boolean;
-  fontSize: number;
-}
-
-
 
 const EMPTY: OverlayCaption = { rows: [], visible: false, showSource: true, fontSize: 18 };
 
@@ -218,12 +204,19 @@ export function OverlayApp() {
       </div>
       <div className="overlay-body" ref={bodyRef}>
         {hasCaption ? (
-          <>
-            <div className="overlay-line">{latest.translatedText || latest.sourceText}</div>
-            {showSource && latest.translatedText !== '' && (
-              <div className="overlay-source">{latest.sourceText}</div>
-            )}
-          </>
+          // A rolling window: the previous line stays readable while the newest one (or the live
+          // partial) grows below it, so a multi-sentence turn is never one line at a time.
+          caption.rows.map((row, index) => {
+            const newest = index === caption.rows.length - 1;
+            return (
+              <div className={`overlay-entry${newest ? '' : ' previous'}`} key={`${index}-${row.final ? 'final' : 'partial'}`}>
+                <div className="overlay-line">{row.translatedText || row.sourceText}</div>
+                {newest && showSource && row.translatedText !== '' && (
+                  <div className="overlay-source">{row.sourceText}</div>
+                )}
+              </div>
+            );
+          })
         ) : (
           <div className="overlay-empty">Chưa có phụ đề — bấm Bắt đầu phụ đề</div>
         )}

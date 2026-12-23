@@ -191,19 +191,37 @@ export function OverlayApp() {
       style={{ fontSize }}
     >
       <div className="overlay-bar">
-        <button className="overlay-hide" onMouseDown={(e) => e.stopPropagation()} onClick={hide} title="Ẩn phụ đề (hiện lại: ⌥⇧O hoặc click tray)">×</button>
+        <button
+          className="overlay-hide"
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={hide}
+          title="Ẩn phụ đề (hiện lại: ⌥⇧O hoặc click tray)"
+          aria-label="Ẩn phụ đề"
+        >
+          ×
+        </button>
         {hasCaption && <SourceChip origin={latest.origin ?? latest.source} className="overlay-origin" />}
         <span className="overlay-spacer" />
         <div className="overlay-controls" onMouseDown={(e) => e.stopPropagation()}>
-          <button type="button" onClick={() => changeFont(-2)} title="Chữ nhỏ hơn">A−</button>
-          <button type="button" onClick={() => changeFont(2)} title="Chữ lớn hơn">A+</button>
-          <button type="button" onClick={toggleSource} title={showSource ? 'Ẩn câu gốc' : 'Hiện câu gốc'}>
+          <button type="button" onClick={() => changeFont(-2)} title="Chữ nhỏ hơn" aria-label="Chữ nhỏ hơn">
+            A−
+          </button>
+          <button type="button" onClick={() => changeFont(2)} title="Chữ lớn hơn" aria-label="Chữ lớn hơn">
+            A+
+          </button>
+          <button
+            type="button"
+            onClick={toggleSource}
+            title={showSource ? 'Ẩn câu gốc' : 'Hiện câu gốc'}
+            aria-pressed={showSource}
+          >
             {showSource ? 'Gốc: hiện' : 'Gốc: ẩn'}
           </button>
           <select
             className="overlay-lang"
             value={target}
             title="Ngôn ngữ dịch"
+            aria-label="Ngôn ngữ dịch"
             onChange={(e) => changeTarget(e.target.value)}
           >
             {TARGET_LANGUAGES.map(([code, label]) => (

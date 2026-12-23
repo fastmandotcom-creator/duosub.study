@@ -4,9 +4,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { SourceChip, originLabel } from './SourceChip';
 
 describe('SourceChip', () => {
-  it('labels a phone origin', () => {
-    const html = renderToStaticMarkup(<SourceChip origin="phone" />);
-    expect(html).toContain('Phone');
+  it('labels a known origin', () => {
+    const html = renderToStaticMarkup(<SourceChip origin="extension" />);
+    expect(html).toContain('Extension');
     expect(html).toContain('source-chip');
   });
 

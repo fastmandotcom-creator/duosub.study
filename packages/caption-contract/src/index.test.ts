@@ -48,12 +48,12 @@ describe('bridge wire contract', () => {
 
   it('keeps the origin of externally ingested captions', () => {
     const event = parseBridgeEvent(
-      '{"seq":11,"ts":1,"kind":"segment","session_id":"phone","segment_id":1000000,"text":"xin chào","final":true,"source":"phone","origin":"phone","language":"vi-VN","t0_ms":0,"t1_ms":0}',
+      '{"seq":11,"ts":1,"kind":"segment","session_id":"ext-1","segment_id":1000000,"text":"xin chào","final":true,"source":"external","origin":"extension","language":"vi-VN","t0_ms":0,"t1_ms":0}',
     );
     expect(event?.kind).toBe('segment');
     if (event?.kind !== 'segment') throw new Error('expected segment');
-    expect(event.origin).toBe('phone');
-    expect(event.source).toBe('phone');
+    expect(event.origin).toBe('extension');
+    expect(event.source).toBe('external');
   });
 
   it('parses every other event kind', () => {

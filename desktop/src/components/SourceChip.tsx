@@ -1,5 +1,4 @@
 const LABELS: Record<string, string> = {
-  phone: 'Phone',
   microphone: 'Mic',
   system: 'System',
   extension: 'Extension',

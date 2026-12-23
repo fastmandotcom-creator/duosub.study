@@ -65,8 +65,8 @@ pub struct SegmentPayload {
     pub turn: Option<u64>,
     /// Which stream produced the segment.
     pub source: &'static str,
-    /// Where the caption entered the hub when that differs from `source` (`phone`, `extension`,
-    /// `cloud`). Absent for local capture, where `source` already names the origin.
+    /// Where the caption entered the hub when that differs from `source` (`extension`, `cloud`,
+    /// an external producer). Absent for local capture, where `source` already names the origin.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub origin: Option<String>,
     /// Engine confidence in `[0.0, 1.0]` when the engine reports one.
@@ -98,12 +98,11 @@ pub fn segment_payload(
             wisp_core::transcript::AudioSourceKind::Microphone => "microphone",
             wisp_core::transcript::AudioSourceKind::System => "system",
             wisp_core::transcript::AudioSourceKind::File => "file",
-            wisp_core::transcript::AudioSourceKind::Phone => "phone",
             // #[non_exhaustive]: an unknown kind is an honest "other", never a dropped event.
             _ => "other",
         },
-        origin: matches!(segment.source, wisp_core::transcript::AudioSourceKind::Phone)
-            .then(|| "phone".to_owned()),
+        // Local capture names its source directly; only external producers set an origin.
+        origin: None,
         confidence: segment.confidence,
         language: language.to_owned(),
         t0_ms: segment.start.as_millis() as u64,
@@ -164,7 +163,7 @@ pub struct SessionStatus {
     pub segment_count: u64,
     /// Stable warning codes for degraded-but-running sessions (e.g. `microphone-unavailable`).
     pub warnings: Vec<String>,
-    /// Audio streams the session is listening to (`system`, `phone`, `microphone`).
+    /// Audio streams the session is listening to (`system`, `microphone`).
     #[serde(default)]
     pub sources: Vec<String>,
 }
@@ -326,24 +325,6 @@ mod tests {
             "null confidence must be omitted"
         );
         assert_eq!(v["language"], "auto");
-    }
-
-    /// The phone is a first-class source: companion-app audio must not look like system audio
-    /// in the transcript, and clients key on origin=phone for the phone indicator.
-    #[test]
-    fn phone_segments_map_to_source_and_origin_phone() {
-        let s = TranscriptSegment::new(
-            5,
-            "xin chào",
-            Duration::from_millis(0)..Duration::from_millis(800),
-            AudioSourceKind::Phone,
-        );
-        let payload = segment_payload("p1", &s, "vi");
-        assert_eq!(payload.source, "phone");
-        assert_eq!(payload.origin.as_deref(), Some("phone"));
-        let json = serde_json::to_value(&payload).expect("serialize");
-        assert_eq!(json["source"], "phone");
-        assert_eq!(json["origin"], "phone");
     }
 
     /// Golden wire bytes for a capture-only PCM frame — the cloud-live producer parses these

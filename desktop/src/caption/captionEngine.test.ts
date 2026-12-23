@@ -63,9 +63,9 @@ describe('caption engine', () => {
   });
 
   it('keeps the origin of an externally ingested caption on its row', () => {
-    const rows = applySegment([], segment({ text: 'xin chào', source: 'phone', origin: 'phone' }), 1);
-    expect(rows[0].origin).toBe('phone');
-    expect(rows[0].source).toBe('phone');
+    const rows = applySegment([], segment({ text: 'xin chào', source: 'extension', origin: 'extension' }), 1);
+    expect(rows[0].origin).toBe('extension');
+    expect(rows[0].source).toBe('extension');
   });
 
   it('caps the ring and returns only the newest rows for display', () => {
@@ -136,6 +136,6 @@ describe('caption engine', () => {
     expect(speakerBadge({ source: 'system', speaker: 0 })).toEqual({ kind: 'speaker', index: 1 });
     expect(speakerBadge({ source: 'system', speaker: 2 })).toEqual({ kind: 'speaker', index: 3 });
     expect(speakerBadge({ source: 'system' })).toBeNull();
-    expect(speakerBadge({ source: 'phone' })).toBeNull();
+    expect(speakerBadge({ source: 'extension' })).toBeNull();
   });
 });

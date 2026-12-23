@@ -173,8 +173,8 @@ export interface SegmentPayload {
   turn?: number;
   source: 'microphone' | 'system' | 'file' | string;
   /**
-   * Where the caption entered the hub when that differs from `source` (`phone`, `extension`,
-   * `cloud`). Absent for local capture, where `source` already names the origin.
+   * Where the caption entered the hub when that differs from `source` (`extension`, `cloud`,
+   * an external producer). Absent for local capture, where `source` already names the origin.
    */
   origin?: string;
   confidence?: number;

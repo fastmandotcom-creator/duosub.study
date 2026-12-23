@@ -12,7 +12,7 @@ export interface CaptionRow {
   translationState: TranslationState;
   final: boolean;
   source: string;
-  /** External producer origin (`phone`, `extension`…); absent for local capture. */
+  /** External producer origin (`extension`, `cloud`…); absent for local capture. */
   origin?: string;
   language: string;
   speaker?: number;

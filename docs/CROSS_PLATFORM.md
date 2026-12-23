@@ -21,7 +21,7 @@ available.
 
 | Host | Build | Runtime |
 | --- | --- | --- |
-| macOS (arm64) | ✅ | ✅ validated on the development Mac (bridge, desktop; phone audio via the bridge web page) |
+| macOS (arm64) | ✅ | ✅ validated on the development Mac (bridge, desktop) |
 | Windows (x64) | ✅ CI artifact | ⏳ pending real Windows hardware |
 | Linux (x64) | ✅ CI artifact | ⏳ pending real Linux hardware |
 

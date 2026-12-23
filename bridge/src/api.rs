@@ -10,7 +10,6 @@ use std::time::Duration;
 
 use axum::body::Body;
 use axum::extract::Query;
-use base64::Engine as _;
 use axum::extract::State;
 use axum::http::header;
 use axum::http::StatusCode;
@@ -701,17 +700,12 @@ async fn permissions_open_settings(
 }
 
 // ---------------------------------------------------------------------------
-// External caption ingest - phones, OCR readers, any producer that is not local capture
+// External caption ingest - any producer that is not local capture (OCR readers, clients)
 // ---------------------------------------------------------------------------
 
 /// Segment ids for ingested captions start far above the capture pipeline's per-session ids so
 /// the two producers can never collide in a consumer's upsert key.
 static INGEST_SEGMENT_ID: AtomicU64 = AtomicU64::new(1_000_000);
-
-/// The mobile producer page, served by the bridge itself so it shares the origin (no CORS) and
-/// `fetch('/ingest')` works over `adb reverse` without any LAN exposure.
-const PHONE_PAGE: &str = include_str!("../assets/phone.html");
-const PAIR_PAGE: &str = include_str!("../assets/pair.html");
 
 /// `POST /ingest` request body. Every field except `text` is optional so any producer can push
 /// a caption with one line of code; unknown fields are ignored (forward compatible).
@@ -722,6 +716,9 @@ struct IngestRequest {
     language: String,
     #[serde(default)]
     source: String,
+    /// Where the caption came from (`extension`, `cloud`, a reader…). Defaults to the source.
+    #[serde(default)]
+    origin: String,
     #[serde(default)]
     session_id: String,
     #[serde(default = "default_final", rename = "final")]
@@ -732,15 +729,14 @@ fn default_final() -> bool {
     true
 }
 
-/// Maps an external producer's origin to the wire `source` vocabulary. Anything unknown is
-/// reported as `phone`: the first external producer is the phone and the field is documented as
-/// an open string on the TS side.
+/// Maps an external producer's source to the wire `source` vocabulary. Anything unknown is an
+/// honest `external` (the TS side documents the field as an open string).
 fn ingest_source(raw: &str) -> &'static str {
     match raw.trim() {
         "system" => "system",
         "microphone" => "microphone",
         "file" => "file",
-        _ => "phone",
+        _ => "external",
     }
 }
 
@@ -751,8 +747,13 @@ fn ingest_event(body: &IngestRequest, segment_id: u64, ts: u64) -> BridgeEvent {
         value => value.to_owned(),
     };
     let session_id = match body.session_id.trim() {
-        "" => "phone".to_owned(),
+        "" => "external".to_owned(),
         value => value.to_owned(),
+    };
+    let source = ingest_source(&body.source);
+    let origin = match body.origin.trim() {
+        "" => source,
+        value => value,
     };
     BridgeEvent {
         seq: 0,
@@ -765,8 +766,8 @@ fn ingest_event(body: &IngestRequest, segment_id: u64, ts: u64) -> BridgeEvent {
             speaker: None,
             // An external producer owns its own grouping; the bridge never invents a turn for it.
             turn: None,
-            source: ingest_source(&body.source),
-            origin: Some(ingest_source(&body.source).to_owned()),
+            source,
+            origin: Some(origin.to_owned()),
             confidence: None,
             language,
             t0_ms: 0,
@@ -796,76 +797,6 @@ async fn ingest(
     json_ok(json!({ "ingested": true, "seq": seq, "segment_id": segment_id }))
 }
 
-/// `POST /ingest/audio` request body: mono PCM16 little-endian, base64.
-#[derive(Debug, Clone, Deserialize)]
-struct AudioIngestRequest {
-    audio_base64: String,
-    /// Defaults to the phone rate; any other rate is rejected instead of silently pitched.
-    #[serde(default)]
-    sample_rate: u32,
-    /// `playback` (what apps play) or `mic` (the phone's microphone). Old clients omit it.
-    #[serde(default)]
-    signal: Option<String>,
-}
-
-/// PCM16 little-endian → f32 samples in `[-1.0, 1.0]`. Pure, pinned by a test.
-fn pcm16le_to_f32(bytes: &[u8]) -> Vec<f32> {
-    bytes
-        .chunks_exact(2)
-        .map(|pair| i16::from_le_bytes([pair[0], pair[1]]) as f32 / 32_768.0)
-        .collect()
-}
-
-/// `POST /ingest/audio` - feed phone PCM into the running phone audio source. The bridge keeps
-/// doing the ASR on the Mac; the phone only captures.
-async fn ingest_audio(
-    State(state): State<AppState>,
-    headers: axum::http::HeaderMap,
-    Query(q): Query<HealthQuery>,
-    axum::Json(body): axum::Json<AudioIngestRequest>,
-) -> Response {
-    if !authorized(&headers, q.token.as_deref(), &state.cfg.token) {
-        return unauthenticated().await;
-    }
-    let rate = if body.sample_rate == 0 {
-        crate::session::PHONE_SAMPLE_RATE
-    } else {
-        body.sample_rate
-    };
-    if rate != crate::session::PHONE_SAMPLE_RATE {
-        return json_error(
-            StatusCode::BAD_REQUEST,
-            "sample_rate must be 16000 (mono PCM16)",
-        );
-    }
-    let bytes = match base64::engine::general_purpose::STANDARD.decode(body.audio_base64.trim()) {
-        Ok(bytes) => bytes,
-        Err(_) => return json_error(StatusCode::BAD_REQUEST, "audio_base64 is not valid base64"),
-    };
-    if bytes.len() < 2 || bytes.len() % 2 != 0 {
-        return json_error(
-            StatusCode::BAD_REQUEST,
-            "audio_base64 must contain an even number of PCM16 bytes",
-        );
-    }
-    let samples = pcm16le_to_f32(&bytes);
-    let sample_count = samples.len();
-    let signal = match body.signal.as_deref() {
-        Some("mic") => crate::session::PhoneSignal::Mic,
-        Some(other) if other != "playback" => {
-            return json_error(
-                StatusCode::BAD_REQUEST,
-                "signal must be \"playback\" or \"mic\"",
-            )
-        }
-        _ => crate::session::PhoneSignal::Playback,
-    };
-    match crate::session::push_phone_pcm(samples, signal) {
-        Ok(()) => json_ok(json!({ "accepted": true, "samples": sample_count })),
-        Err(message) => json_error(StatusCode::CONFLICT, &message),
-    }
-}
-
 /// `GET /mic/level` - live peak of the microphone the bridge is capturing, for the desktop's
 /// "recording" indicator. `active` is false when no fresh frames arrive (silent/closed mic).
 async fn mic_level(
@@ -893,25 +824,6 @@ async fn mic_devices(
     json_ok(json!({ "devices": devices }))
 }
 
-/// `GET /phone` - the mobile producer page (microphone → `/ingest`).
-async fn phone_page() -> Response {
-    (
-        [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
-        PHONE_PAGE,
-    )
-        .into_response()
-}
-
-/// `GET /pair` - the page the desktop QR opens: shows this bridge's LAN URL and a
-/// `duosub://pair` button, so a plain camera can scan the code.
-async fn pair_page() -> Response {
-    (
-        [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
-        PAIR_PAGE,
-    )
-        .into_response()
-}
-
 pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health))
@@ -924,11 +836,8 @@ pub fn router(state: AppState) -> Router {
         .route("/models/select", post(models_select))
         .route("/events", get(events))
         .route("/ingest", post(ingest))
-        .route("/ingest/audio", post(ingest_audio))
         .route("/mic/level", get(mic_level))
         .route("/mic/devices", get(mic_devices))
-        .route("/phone", get(phone_page))
-        .route("/pair", get(pair_page))
         .route(
             "/permissions/open-settings",
             post(permissions_open_settings),
@@ -1031,11 +940,12 @@ mod tests {
     }
 
     #[test]
-    fn ingested_caption_is_a_final_phone_segment() {
+    fn ingested_caption_is_a_final_external_segment() {
         let request = IngestRequest {
             text: "  xin chào các bạn  ".to_owned(),
             language: String::new(),
             source: String::new(),
+            origin: String::new(),
             session_id: String::new(),
             is_final: true,
         };
@@ -1047,10 +957,10 @@ mod tests {
         match event.body {
             EventBody::Segment(payload) => {
                 assert_eq!(payload.text, "xin chào các bạn");
-                assert_eq!(payload.source, "phone");
-                assert_eq!(payload.origin.as_deref(), Some("phone"));
+                assert_eq!(payload.source, "external");
+                assert_eq!(payload.origin.as_deref(), Some("external"));
                 assert_eq!(payload.language, "auto");
-                assert_eq!(payload.session_id, "phone");
+                assert_eq!(payload.session_id, "external");
                 assert_eq!(payload.segment_id, 42);
                 assert!(payload.is_final);
                 assert!(payload.speaker.is_none());
@@ -1060,35 +970,39 @@ mod tests {
     }
 
     #[test]
-    fn ingest_source_keeps_known_origins_and_defaults_to_phone() {
+    fn ingest_source_keeps_known_sources_and_defaults_to_external() {
         assert_eq!(ingest_source("system"), "system");
         assert_eq!(ingest_source("microphone"), "microphone");
         assert_eq!(ingest_source("file"), "file");
-        assert_eq!(ingest_source(""), "phone");
-        assert_eq!(ingest_source("extension"), "phone");
+        assert_eq!(ingest_source(""), "external");
+        assert_eq!(ingest_source("extension"), "external");
     }
 
     #[test]
-    fn pcm16le_decodes_to_normalized_samples() {
-        // 0, i16::MAX, i16::MIN
-        let bytes = [0x00, 0x00, 0xFF, 0x7F, 0x00, 0x80];
-        let samples = pcm16le_to_f32(&bytes);
-        assert_eq!(samples.len(), 3);
-        assert!(samples[0].abs() < f32::EPSILON);
-        assert!((samples[1] - 1.0).abs() < 0.001);
-        assert!((samples[2] + 1.0).abs() < f32::EPSILON);
-        // A dangling odd byte is ignored, never misread.
-        assert_eq!(pcm16le_to_f32(&[0x00, 0x00, 0x7F]).len(), 1);
+    fn ingest_keeps_an_explicit_origin() {
+        let request = IngestRequest {
+            text: "hi".to_owned(),
+            language: "en".to_owned(),
+            source: "external".to_owned(),
+            origin: "extension".to_owned(),
+            session_id: "tab-1".to_owned(),
+            is_final: true,
+        };
+        match ingest_event(&request, 1, 0).body {
+            EventBody::Segment(payload) => assert_eq!(payload.origin.as_deref(), Some("extension")),
+            other => panic!("expected a segment, got {other:?}"),
+        }
     }
 
     #[test]
     fn ingested_caption_reaches_the_event_bus() {
         let bus = EventBus::new();
         let request = IngestRequest {
-            text: "hello from the phone".to_owned(),
+            text: "hello from an external producer".to_owned(),
             language: "en-US".to_owned(),
-            source: "phone".to_owned(),
-            session_id: "phone".to_owned(),
+            source: "external".to_owned(),
+            origin: String::new(),
+            session_id: "external".to_owned(),
             is_final: true,
         };
         let seq = bus.publish(&ingest_event(&request, 7, 0));

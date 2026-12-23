@@ -5,7 +5,7 @@ import type { Settings } from '../store/useAppStore';
  * Pure view model for the Live screen. The audio signals are defined ONCE here so the source
  * matrix, the honest status line and the tests all agree on order and labelling — no
  * hand-listed arrays in components (the source of "one pill says X, status says Y" bugs).
- * The computer is the only input device: phone sources were removed with the mobile product.
+ * The computer is the only input device.
  */
 export interface DesktopSource {
   /** Bridge signal name sent in `/sessions/start`. */

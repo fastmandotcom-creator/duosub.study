@@ -66,6 +66,19 @@ export class TranslationPipeline {
     else entry.timer = setTimeout(run, this.debounceMs);
   }
 
+  /**
+   * Drops the row's in-flight entry when `generation` is still the current one.
+   *
+   * Returns false when a newer schedule (or a cancel) already owns the row: that
+   * attempt is stale and must not write anything. A settled row leaves the map -
+   * it indexes IN-FLIGHT work, not every row the meeting ever produced.
+   */
+  private settle(rowId: string, generation: number): boolean {
+    if (this.pending.get(rowId)?.generation !== generation) return false;
+    this.pending.delete(rowId);
+    return true;
+  }
+
   private async translate(entry: Pending, translator: Translator): Promise<void> {
     const { row, generation } = entry;
     this.onUpdate(row.id, '', 'pending');
@@ -83,14 +96,14 @@ export class TranslationPipeline {
           }
         },
       );
-      if (this.pending.get(row.id)?.generation !== generation) return;
+      if (!this.settle(row.id, generation)) return;
       if (text === '') {
         this.onUpdate(row.id, '', 'error');
         return;
       }
       this.onUpdate(row.id, text, 'done');
     } catch (error) {
-      if (this.pending.get(row.id)?.generation !== generation) return;
+      if (!this.settle(row.id, generation)) return;
       if (error instanceof Error && error.name === 'AbortError') return;
       this.onUpdate(row.id, '', 'error');
     }

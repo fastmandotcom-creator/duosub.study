@@ -283,7 +283,7 @@ export function OverlayApp() {
           })
         ) : (
           <div className="overlay-empty">
-            {t('captionEmpty')} — {t('start')}
+            {t('captionEmpty')} · {t('captionEmptyHint')}
           </div>
         )}
       </div>

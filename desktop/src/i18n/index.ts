@@ -25,6 +25,7 @@ export const en = {
   openSettings: 'Open macOS permissions',
   permissionNeeded: 'Screen & System Audio Recording permission is off',
   captionEmpty: 'Nothing captured yet',
+  captionEmptyHint: 'Press ⌥⇧C or open the DuoSub (D) menu in the menu bar.',
   captionPlaceholder: 'Captions appear here. Talk, or play a meeting — no meeting CC needed.',
   // Three distinct layers: session lifecycle / source configuration / output.
   sessionSection: 'Session',
@@ -184,6 +185,7 @@ export const vi: Record<TranslationKey, string> = {
   openSettings: 'Mở quyền macOS',
   permissionNeeded: 'Chưa bật quyền Screen & System Audio Recording',
   captionEmpty: 'Chưa có phụ đề',
+  captionEmptyHint: 'Nhấn ⌥⇧C hoặc mở menu DuoSub (D) trên thanh menu.',
   captionPlaceholder: 'Phụ đề sẽ hiện ở đây. Bạn nói hoặc bật meeting — không cần bật CC trong meeting.',
   // Ba tầng riêng biệt: vòng đời phiên / cấu hình nguồn / đầu ra.
   sessionSection: 'Phiên',

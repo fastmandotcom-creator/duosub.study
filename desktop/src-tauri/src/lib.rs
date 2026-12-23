@@ -3,10 +3,27 @@ mod commands;
 mod hotkeys;
 mod platform;
 
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::Emitter;
+use tauri::{Emitter, Manager, Wry};
 use tauri_plugin_global_shortcut::ShortcutState;
+
+/// Tray toggles are check items, not "Bật / tắt" guesses: the menu must show the
+/// live state. The handles are kept in managed state so the webview can mirror
+/// its captions/overlay flags onto them.
+struct TrayToggles {
+    captions: CheckMenuItem<Wry>,
+    overlay: CheckMenuItem<Wry>,
+}
+
+/// Mirrors the app's captions / overlay state onto the tray check marks.
+#[tauri::command]
+fn set_tray_state(app: tauri::AppHandle, captions: bool, overlay: bool) -> Result<(), String> {
+    let toggles = app.state::<TrayToggles>();
+    toggles.captions.set_checked(captions).map_err(|error| error.to_string())?;
+    toggles.overlay.set_checked(overlay).map_err(|error| error.to_string())?;
+    Ok(())
+}
 
 pub fn run() {
     // SIGTERM/SIGINT (dock force-quit, launchctl bootout, OS logout) do not produce Tauri's
@@ -44,8 +61,17 @@ pub fn run() {
             let handle = app.handle().clone();
 
             let show_item = MenuItem::with_id(app, "show", "Cài đặt", true, None::<&str>)?;
-            let start_item = MenuItem::with_id(app, "start_stop", "Bật / tắt phụ đề", true, None::<&str>)?;
-            let overlay_item = MenuItem::with_id(app, "overlay", "Bật / tắt cửa sổ phụ đề", true, None::<&str>)?;
+            // Check items: a tick says whether captions / the caption window are on.
+            let start_item =
+                CheckMenuItem::with_id(app, "start_stop", "Phụ đề (⌥⇧C)", true, false, None::<&str>)?;
+            let overlay_item = CheckMenuItem::with_id(
+                app,
+                "overlay",
+                "Cửa sổ phụ đề (⌥⇧O)",
+                true,
+                false,
+                None::<&str>,
+            )?;
             let copy_item = MenuItem::with_id(app, "copy", "Copy transcript", true, None::<&str>)?;
             let separator = PredefinedMenuItem::separator(app)?;
             let quit_item = MenuItem::with_id(app, "quit", "Thoát", true, None::<&str>)?;
@@ -53,6 +79,11 @@ pub fn run() {
                 app,
                 &[&show_item, &start_item, &overlay_item, &copy_item, &separator, &quit_item],
             )?;
+            // Handles for `set_tray_state` (the menu keeps its own reference).
+            app.manage(TrayToggles {
+                captions: start_item.clone(),
+                overlay: overlay_item.clone(),
+            });
 
             let mut tray = TrayIconBuilder::new()
                 .menu(&menu)
@@ -109,6 +140,7 @@ pub fn run() {
             commands::http_text,
             commands::mic_volume,
             commands::set_mic_volume,
+            set_tray_state,
         ])
         .on_window_event(|window, event| {
             if window.label() == "main" {

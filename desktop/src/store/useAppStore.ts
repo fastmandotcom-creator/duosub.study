@@ -149,7 +149,7 @@ export const DEFAULT_SETTINGS: Settings = {
   fallbackToMicrophone: false,
 };
 
-const APP_VERSION = '1.3.45';
+const APP_VERSION = '1.3.46';
 const STREAM_KEY = 'duosub.desktop.v1';
 
 /** Before the native shell answers, the UA is the only host hint available. */
@@ -217,7 +217,7 @@ const id = (): string => `${Date.now().toString(36)}-${Math.random().toString(36
 
 export const useAppStore = create<AppState>()(
   persist(
-    (set, get) => {
+    (set, get, api) => {
       /** Push the rolling caption window (newest rows + the live partial) to the overlay. */
       const emitCaption = (partialText = '') => {
         const state = get();
@@ -333,6 +333,21 @@ export const useAppStore = create<AppState>()(
           void get().refreshHealth();
           // SSE onopen already flips the pill to online; health only needs a slow safety poll.
           healthTimer = setInterval(() => void get().refreshHealth(), 10_000);
+          // The tray menu shows check marks, and it cannot read the store: this ONE
+          // subscription mirrors the two flags the menu represents.
+          const mirrorTrayState = (captions: boolean, overlay: boolean) => {
+            void invokeSafe('set_tray_state', { captions, overlay });
+          };
+          mirrorTrayState(get().sessionActive, get().overlayVisible);
+          api.subscribe((state, previous) => {
+            if (
+              state.sessionActive === previous.sessionActive &&
+              state.overlayVisible === previous.overlayVisible
+            ) {
+              return;
+            }
+            mirrorTrayState(state.sessionActive, state.overlayVisible);
+          });
           // Mirrored from the native side: tray / hotkeys ask the webview to change state.
           void import('../platform/tauri').then(({ listenSafe }) => {
             void listenSafe< string>('duosub:toggle-overlay', () => void get().toggleOverlay());

@@ -90,7 +90,10 @@ if (stale) process.exit(1);
 // "Library not loaded: @rpath/libonnxruntime…" because it lacks the rpaths that
 // scripts/stage-bridge-sidecar.sh adds. Check the load commands too, not just the age.
 if (process.platform === 'darwin') {
-  const required = ['@loader_path', '/usr/lib/swift'];
+  // `@loader_path/../Resources` is where the ASR dylibs live inside the .app: without it the
+  // sidecar starts but dyld cannot load libonnxruntime (the env fallback does not apply to
+  // @rpath names).
+  const required = ['@loader_path', '@loader_path/../Resources', '/usr/lib/swift'];
   for (const sidecar of sidecars) {
     const loadCommands = execFileSync('otool', ['-l', join(binariesDir, sidecar)], { encoding: 'utf8' });
     const rpaths = [...loadCommands.matchAll(/cmd LC_RPATH[\s\S]*?path ([^\s(]+)/g)].map((m) => m[1]);

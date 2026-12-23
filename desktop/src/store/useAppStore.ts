@@ -143,7 +143,7 @@ export const DEFAULT_SETTINGS: Settings = {
   fallbackToMicrophone: false,
 };
 
-const APP_VERSION = '1.3.42';
+const APP_VERSION = '1.3.43';
 const STREAM_KEY = 'duosub.desktop.v1';
 
 /** Before the native shell answers, the UA is the only host hint available. */

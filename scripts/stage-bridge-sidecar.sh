@@ -23,9 +23,13 @@ SRC_BIN="${DUOSUB_BRIDGE_BINARY:-$APP/Contents/MacOS/duosub-bridge}"
 mkdir -p "$BIN_DIR" "$RES_DIR"
 SIDECAR="$BIN_DIR/duosub-bridge-$TRIPLE"
 cp "$SRC_BIN" "$SIDECAR"
-# The sidecar must find the dylibs we ship in Contents/Resources via the
-# DYLD_FALLBACK_LIBRARY_PATH the desktop sets at spawn time.
+# The sidecar must find the dylibs we ship in Contents/Resources. An explicit
+# rpath is what dyld actually follows for @rpath install names; the
+# DYLD_FALLBACK_LIBRARY_PATH the desktop sets at spawn time is not consulted
+# for them (verified: without this rpath the app's bridge dies with
+# "Library not loaded: @rpath/libonnxruntime…" even with the env set).
 install_name_tool -add_rpath @loader_path "$SIDECAR" 2>/dev/null || true
+install_name_tool -add_rpath @loader_path/../Resources "$SIDECAR" 2>/dev/null || true
 # The bridge links Swift ASR libs; the macOS Swift runtime lives in /usr/lib/swift and is not
 # on @loader_path. Without this rpath the bundled sidecar dies with "Library not loaded".
 install_name_tool -add_rpath /usr/lib/swift "$SIDECAR" 2>/dev/null || true

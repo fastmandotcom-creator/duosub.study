@@ -46,6 +46,20 @@ export function CaptionPanel() {
 
   const holdFollow = shouldHoldCaptionFollow({ pointerDown, hasSelection });
 
+  // Lines that arrived while following was held, counted from the hold's start: the list is
+  // still live, the reader just must not be moved mid-selection.
+  const holdStartRef = useRef<number | null>(null);
+  const [newWhileHeld, setNewWhileHeld] = useState(0);
+  useEffect(() => {
+    if (!holdFollow) {
+      holdStartRef.current = null;
+      setNewWhileHeld(0);
+      return;
+    }
+    holdStartRef.current ??= rows.length;
+    setNewWhileHeld(Math.max(0, rows.length - holdStartRef.current));
+  }, [holdFollow, rows.length]);
+
   // Follow the newest caption, but stop the moment the user scrolls up or interacts with the
   // list — never yank it out from under someone who is reading; offer "Mới nhất" to jump back.
   useEffect(() => {
@@ -64,6 +78,8 @@ export function CaptionPanel() {
   const jumpToLatest = () => {
     stickRef.current = true;
     setStickToBottom(true);
+    holdStartRef.current = rows.length;
+    setNewWhileHeld(0);
     const list = listRef.current;
     if (list !== null) list.scrollTop = list.scrollHeight;
   };
@@ -142,8 +158,13 @@ export function CaptionPanel() {
             <div className="caption-source">{interimText}</div>
           </article>
         )}
-        {!stickToBottom && (
-          <button className="caption-jump" onClick={jumpToLatest}>↓ {t('latest')}</button>
+        {(!stickToBottom || newWhileHeld > 0) && (
+          // While held the list does not move, so say how much is waiting instead of
+          // letting a frozen list look like a dead source.
+          <button className="caption-jump" onClick={jumpToLatest}>
+            ↓ {t('latest')}
+            {newWhileHeld > 0 ? ` (${newWhileHeld})` : ''}
+          </button>
         )}
       </div>
     </section>

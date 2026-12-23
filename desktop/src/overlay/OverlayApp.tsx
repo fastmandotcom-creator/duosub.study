@@ -282,12 +282,13 @@ export function OverlayApp() {
               return (
                 <div className="overlay-entry live" key={`${index}-live`} {...newestAttr}>
                   <div className="overlay-live">
+                    {row.sourceText}
+                    {/* Trailing meter: it marks the end of what is being said right now. */}
                     <span className="overlay-eq" aria-hidden="true">
                       <i />
                       <i />
                       <i />
                     </span>
-                    {row.sourceText}
                   </div>
                 </div>
               );

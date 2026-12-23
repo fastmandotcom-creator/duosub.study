@@ -111,7 +111,9 @@ describe('OverlayApp', () => {
 
     // Never in the translation slot: the big line only ever holds the target language.
     expect(document.querySelector('.overlay-line')).toBeNull();
-    expect(document.querySelector('.overlay-live')?.textContent).toContain('hello wor');
-    expect(document.querySelector('.overlay-eq')).toBeTruthy();
+    const live = document.querySelector('.overlay-live');
+    expect(live?.textContent).toContain('hello wor');
+    // The meter trails the text: it marks the end of what is being said right now.
+    expect(live?.lastElementChild?.className).toContain('overlay-eq');
   });
 });

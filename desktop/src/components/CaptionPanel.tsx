@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
-import { translate } from '../i18n';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { translate, type Locale } from '../i18n';
 import { formatTimestamp } from '../history/export';
-import { groupForReading, shouldHoldCaptionFollow, speakerBadge } from '../caption/captionEngine';
+import { groupForReading, shouldHoldCaptionFollow, speakerBadge, type CaptionTurnGroup } from '../caption/captionEngine';
 import { useAppStore } from '../store/useAppStore';
 import { SourceChip } from './SourceChip';
 
@@ -10,6 +10,57 @@ import { SourceChip } from './SourceChip';
  * they never touch capture or the bridge session. That separation is the whole point: the
  * master switch in SessionPanel owns listening, this panel owns reading.
  */
+/**
+ * The committed caption rows, memoized as a component: a live partial repaints the panel
+ * several times per second, but rows that did not change must not repaint with it.
+ * Measured with 400 queued rows: one partial re-rendered all 60 visible rows before this.
+ */
+const CaptionRowList = memo(function CaptionRowList({
+  groups,
+  showSource,
+  locale,
+}: {
+  groups: CaptionTurnGroup[];
+  showSource: boolean;
+  locale: Locale;
+}) {
+  const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
+  return (
+      groups.map((group) => (
+        <div className="caption-turn" key={group.key}>
+          {group.rows.map((row, index) => {
+            const badge = index === 0 ? speakerBadge(row) : null;
+            return (
+              <article className={`caption-row ${row.final ? 'final' : 'partial'}`} key={row.id}>
+                <div className="caption-meta">
+                  <span className="caption-time">{formatTimestamp(row.t0Ms, '.')}</span>
+                  <SourceChip origin={row.origin ?? row.source} />
+                  {badge?.kind === 'speaker' && <span className="badge">Speaker {badge.index}</span>}
+                  {badge?.kind === 'you' && <span className="badge you">{t('speakerYou')}</span>}
+                  {!row.final && <span className="badge live">partial</span>}
+                </div>
+                {showSource && <div className="caption-source">{row.sourceText}</div>}
+                <div className="caption-translated">
+                  {row.translatedText !== '' ? (
+                    <>
+                      {showSource && <span className="arrow">→ </span>}
+                      {row.translatedText}
+                    </>
+                  ) : row.translationState === 'pending' ? (
+                    <span className="muted">…</span>
+                  ) : row.translationState === 'error' ? (
+                    <span className="muted small">{t('error')}</span>
+                  ) : null}
+                  {row.translationState === 'streaming' && <span className="typing-dot" />}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      ))
+  );
+});
+
 export function CaptionPanel() {
   const rows = useAppStore((s) => s.rows);
   const interimText = useAppStore((s) => s.interimText);
@@ -84,10 +135,11 @@ export function CaptionPanel() {
     if (list !== null) list.scrollTop = list.scrollHeight;
   };
 
-  const visible = rows.slice(-60);
+  const visible = useMemo(() => rows.slice(-60), [rows]);
   // One block per speaker turn (or per capped reading block when the bridge has no turns): the
-  // speaker chip is shown once, not on every sentence.
-  const groups = groupForReading(visible);
+  // speaker chip is shown once, not on every sentence. Identity is kept across partial
+  // updates so the memoized row list can bail out.
+  const groups = useMemo(() => groupForReading(visible), [visible]);
 
   return (
     <section className="control-card caption-panel" aria-label={t('outputSection')}>
@@ -118,38 +170,7 @@ export function CaptionPanel() {
             <button className="button ghost" onClick={() => setView('settings')}>{t('settingsTitle')}</button>
           </div>
         ) : (
-          groups.map((group) => (
-            <div className="caption-turn" key={group.key}>
-              {group.rows.map((row, index) => {
-                const badge = index === 0 ? speakerBadge(row) : null;
-                return (
-                  <article className={`caption-row ${row.final ? 'final' : 'partial'}`} key={row.id}>
-                    <div className="caption-meta">
-                      <span className="caption-time">{formatTimestamp(row.t0Ms, '.')}</span>
-                      <SourceChip origin={row.origin ?? row.source} />
-                      {badge?.kind === 'speaker' && <span className="badge">Speaker {badge.index}</span>}
-                      {badge?.kind === 'you' && <span className="badge you">{t('speakerYou')}</span>}
-                      {!row.final && <span className="badge live">partial</span>}
-                    </div>
-                    {settings.showSource && <div className="caption-source">{row.sourceText}</div>}
-                    <div className="caption-translated">
-                      {row.translatedText !== '' ? (
-                        <>
-                          {settings.showSource && <span className="arrow">→ </span>}
-                          {row.translatedText}
-                        </>
-                      ) : row.translationState === 'pending' ? (
-                        <span className="muted">…</span>
-                      ) : row.translationState === 'error' ? (
-                        <span className="muted small">{t('error')}</span>
-                      ) : null}
-                      {row.translationState === 'streaming' && <span className="typing-dot" />}
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          ))
+          <CaptionRowList groups={groups} showSource={settings.showSource} locale={settings.locale} />
         )}
         {/* The live partial stays at the BOTTOM, where the eye already is. */}
         {interimText !== '' && (

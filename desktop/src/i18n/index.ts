@@ -112,6 +112,8 @@ export const en = {
   utterances: 'utterances',
   bridgeSegments: 'segments reported by bridge',
   clear: 'Clear',
+  latest: 'Latest',
+  moveWindow: 'Drag to move',
 } as const;
 
 export type TranslationKey = keyof typeof en;
@@ -230,6 +232,8 @@ export const vi: Record<TranslationKey, string> = {
   utterances: 'câu',
   bridgeSegments: 'đoạn do bridge báo',
   clear: 'Xoá',
+  latest: 'Mới nhất',
+  moveWindow: 'Kéo để di chuyển',
 };
 
 export type Locale = 'en' | 'vi';

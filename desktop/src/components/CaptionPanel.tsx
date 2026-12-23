@@ -143,7 +143,7 @@ export function CaptionPanel() {
           </article>
         )}
         {!stickToBottom && (
-          <button className="caption-jump" onClick={jumpToLatest}>↓ Mới nhất</button>
+          <button className="caption-jump" onClick={jumpToLatest}>↓ {t('latest')}</button>
         )}
       </div>
     </section>

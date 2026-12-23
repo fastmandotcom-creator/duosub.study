@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { SourceChip } from '../components/SourceChip';
+import { translate, type Locale } from '../i18n';
 import { emitSafe, listenSafe } from '../platform/tauri';
 import { overlayScrollAnchor, type OverlayCaption } from '../caption/captionEngine';
 import { clampGeometry, type CaptionGeometry } from './geometry';
@@ -14,23 +15,37 @@ const TARGET_LANGUAGES: Array<[code: string, label: string]> = [
   ['ko', 'KO'],
 ];
 
-/** The main window owns settings; the caption window reads the persisted value once. */
-function savedTargetLanguage(): string {
+interface PersistedSettingsSlice {
+  targetLanguage?: string;
+  locale?: string;
+}
+
+/** The main window owns settings; the caption window reads the persisted values once. */
+function savedSettings(): PersistedSettingsSlice {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
-    const saved = raw === null ? null : (JSON.parse(raw) as { state?: { settings?: { targetLanguage?: string } } });
-    return saved?.state?.settings?.targetLanguage ?? 'vi';
+    const saved = raw === null ? null : (JSON.parse(raw) as { state?: { settings?: PersistedSettingsSlice } });
+    return saved?.state?.settings ?? {};
   } catch {
-    return 'vi';
+    return {};
   }
 }
+
+function isLocale(value: string | undefined): value is Locale {
+  return value === 'en' || value === 'vi';
+}
+
+// Read once: this window only mirrors the settings the main window owns.
+const persisted = savedSettings();
 
 const EMPTY: OverlayCaption = { rows: [], visible: false, showSource: true, fontSize: 18 };
 
 export function OverlayApp() {
+  const locale: Locale = isLocale(persisted.locale) ? persisted.locale : 'vi';
+  const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const [caption, setCaption] = useState<OverlayCaption>(EMPTY);
   const [faded, setFaded] = useState(false);
-  const [target, setTarget] = useState(savedTargetLanguage);
+  const [target, setTarget] = useState(persisted.targetLanguage ?? 'vi');
   // Local echo of quick-control changes: the main window persists them, but it only pushes
   // a new caption payload on the next caption, which may be seconds away.
   const [fontOverride, setFontOverride] = useState<number | null>(null);
@@ -195,33 +210,49 @@ export function OverlayApp() {
           className="overlay-hide"
           onMouseDown={(e) => e.stopPropagation()}
           onClick={hide}
-          title="Ẩn phụ đề (hiện lại: ⌥⇧O hoặc click tray)"
-          aria-label="Ẩn phụ đề"
+          title={`${t('hideOverlay')} (⌥⇧O)`}
+          aria-label={t('hideOverlay')}
         >
           ×
         </button>
         {hasCaption && <SourceChip origin={latest.origin ?? latest.source} className="overlay-origin" />}
         <span className="overlay-spacer" />
         <div className="overlay-controls" onMouseDown={(e) => e.stopPropagation()}>
-          <button type="button" onClick={() => changeFont(-2)} title="Chữ nhỏ hơn" aria-label="Chữ nhỏ hơn">
+          <button
+            type="button"
+            onClick={() => changeFont(-2)}
+            title={`${t('fontSize')} −`}
+            aria-label={`${t('fontSize')} −`}
+          >
             A−
           </button>
-          <button type="button" onClick={() => changeFont(2)} title="Chữ lớn hơn" aria-label="Chữ lớn hơn">
+          <button
+            type="button"
+            onClick={() => changeFont(2)}
+            title={`${t('fontSize')} +`}
+            aria-label={`${t('fontSize')} +`}
+          >
             A+
           </button>
           <button
             type="button"
             onClick={toggleSource}
-            title={showSource ? 'Ẩn câu gốc' : 'Hiện câu gốc'}
+            title={t('showSource')}
+            aria-label={t('showSource')}
             aria-pressed={showSource}
           >
-            {showSource ? 'Gốc: hiện' : 'Gốc: ẩn'}
+            {/* An eye, not a word: the overlay bar stays compact in every locale. */}
+            <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z" />
+              <circle cx="12" cy="12" r="3" />
+              {!showSource && <path d="M3 3l18 18" />}
+            </svg>
           </button>
           <select
             className="overlay-lang"
             value={target}
-            title="Ngôn ngữ dịch"
-            aria-label="Ngôn ngữ dịch"
+            title={t('targetLanguage')}
+            aria-label={t('targetLanguage')}
             onChange={(e) => changeTarget(e.target.value)}
           >
             {TARGET_LANGUAGES.map(([code, label]) => (
@@ -229,7 +260,7 @@ export function OverlayApp() {
             ))}
           </select>
         </div>
-        <div className="overlay-grip" title="Kéo để di chuyển">⠿</div>
+        <div className="overlay-grip" title={t('moveWindow')}>⠿</div>
       </div>
       <div className="overlay-body" ref={bodyRef}>
         {hasCaption ? (
@@ -251,7 +282,9 @@ export function OverlayApp() {
             );
           })
         ) : (
-          <div className="overlay-empty">Chưa có phụ đề — bấm Bắt đầu phụ đề</div>
+          <div className="overlay-empty">
+            {t('captionEmpty')} — {t('start')}
+          </div>
         )}
       </div>
     </div>

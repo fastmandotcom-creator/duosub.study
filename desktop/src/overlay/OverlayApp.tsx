@@ -292,15 +292,32 @@ export function OverlayApp() {
                 </div>
               );
             }
+            // A failed translation must never pose as the translation: the source is
+            // shown as the source, marked, instead of silently taking the big line.
+            const failed = row.translationState === 'error';
             return (
               <div
                 className={`overlay-entry${newest ? '' : ' previous'}`}
                 key={`${index}-final`}
                 {...newestAttr}
               >
-                <div className="overlay-line">{translated ? row.translatedText || '…' : row.sourceText}</div>
+                <div className={`overlay-line${failed ? ' overlay-untranslated' : ''}`}>
+                  {failed ? (
+                    <>
+                      <span className="overlay-warn" title={t('error')}>
+                        ⚠
+                      </span>{' '}
+                      {row.sourceText}
+                    </>
+                  ) : translated ? (
+                    row.translatedText || '…'
+                  ) : (
+                    row.sourceText
+                  )}
+                </div>
                 {showSource &&
                   translated &&
+                  !failed &&
                   row.sourceText !== '' &&
                   row.sourceText !== row.translatedText && (
                     <div className="overlay-source">{row.sourceText}</div>

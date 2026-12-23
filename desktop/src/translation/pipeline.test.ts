@@ -101,7 +101,8 @@ describe('translation pipeline', () => {
         throw new Error('quota');
       }),
       'vi',
-      { onUpdate: (_id, _text, state) => updates.push(state) },
+      // No retries: this test pins the error mapping; the retry ladder has its own test.
+      { onUpdate: (_id, _text, state) => updates.push(state), maxRetries: 0 },
     );
     pipeline.schedule(row({ final: true }));
     await new Promise((resolve) => setTimeout(resolve, 0));

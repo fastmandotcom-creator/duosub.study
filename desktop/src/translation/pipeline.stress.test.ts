@@ -134,3 +134,137 @@ describe('translation pipeline stress', () => {
     expect(calls).toBe(1);
   });
 });
+
+/** Translator that holds every request until released, tracking how many run at once. */
+class GatedTranslator implements Translator {
+    readonly id = 'gemini';
+    readonly label = 'test';
+    readonly requiresKey = true;
+    calls = 0;
+    active = 0;
+    maxActive = 0;
+    done = 0;
+    private resolvers: Array<() => void> = [];
+
+    translate(): Promise<string> {
+        this.calls += 1;
+        this.active += 1;
+        this.maxActive = Math.max(this.maxActive, this.active);
+        return new Promise<string>((resolve) => {
+            this.resolvers.push(() => {
+                this.active -= 1;
+                this.done += 1;
+                resolve('ok');
+            });
+        });
+    }
+
+    releaseOne(): void {
+        this.resolvers.shift()?.();
+    }
+
+    releaseAll(): void {
+        for (const resolve of this.resolvers.splice(0)) resolve();
+    }
+}
+
+describe('translation pipeline backpressure', () => {
+    it('never runs more than maxConcurrent provider requests', async () => {
+        const gate = new GatedTranslator();
+        const pipeline = new TranslationPipeline(gate, 'vi', {
+            onUpdate: () => undefined,
+            maxConcurrent: 2,
+        });
+
+        // A burst of finals: without the bound all 20 hit the provider at once.
+        for (let index = 0; index < 20; index += 1) pipeline.schedule(row(index));
+        expect(gate.calls).toBe(2);
+        expect(gate.maxActive).toBe(2);
+
+        gate.releaseOne();
+        await flush();
+        expect(gate.calls).toBe(3, );
+
+        for (let index = 0; index < 40 && gate.done < 20; index += 1) {
+            gate.releaseAll();
+            await flush();
+        }
+        expect(gate.done).toBe(20);
+        expect(gate.maxActive).toBe(2);
+    });
+
+    it('retries a rate-limited translation instead of surfacing the source as translated', async () => {
+        let calls = 0;
+        const flaky: Translator = {
+            id: 'gemini',
+            label: 'test',
+            requiresKey: true,
+            translate: () => {
+                calls += 1;
+                return calls === 1
+                    ? Promise.reject(new Error('Dịch thất bại (HTTP 429): quota'))
+                    : Promise.resolve('xin chào');
+            },
+        };
+        const states: TranslationState[] = [];
+        const pipeline = new TranslationPipeline(flaky, 'vi', {
+            onUpdate: (_id, _text, state) => {
+                states.push(state);
+            },
+            retryDelaysMs: [0],
+        });
+
+        pipeline.schedule(row(1));
+        await flush();
+        await flush();
+
+        expect(calls).toBe(2);
+        expect(states.at(-1)).toBe('done');
+        expect(states).not.toContain('error');
+    });
+
+    it('does not retry a permanent failure', async () => {
+        let calls = 0;
+        const bad: Translator = {
+            id: 'gemini',
+            label: 'test',
+            requiresKey: true,
+            translate: () => {
+                calls += 1;
+                return Promise.reject(new Error('Dịch thất bại (HTTP 401): bad key'));
+            },
+        };
+        const states: TranslationState[] = [];
+        const pipeline = new TranslationPipeline(bad, 'vi', {
+            onUpdate: (_id, _text, state) => {
+                states.push(state);
+            },
+            retryDelaysMs: [0],
+        });
+
+        pipeline.schedule(row(1));
+        await flush();
+        await flush();
+
+        expect(calls).toBe(1);
+        expect(states.at(-1)).toBe('error');
+    });
+
+    it('a queued row cancelled before its turn never runs', async () => {
+        const gate = new GatedTranslator();
+        const pipeline = new TranslationPipeline(gate, 'vi', {
+            onUpdate: () => undefined,
+            maxConcurrent: 1,
+        });
+
+        pipeline.schedule(row(1));
+        pipeline.schedule(row(2));
+        expect(gate.calls).toBe(1);
+
+        pipeline.cancel('s1:2');
+        gate.releaseAll();
+        await flush();
+
+        expect(gate.calls).toBe(1);
+    });
+});

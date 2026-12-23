@@ -79,6 +79,25 @@ describe('OverlayApp', () => {
     expect(document.querySelector('.overlay-source')?.textContent).toBe('hello');
   });
 
+  it('marks a failed translation instead of passing the source off as the translation', () => {
+    render(<OverlayApp />);
+    act(() =>
+      mocked.captionListener?.({
+        rows: [{ translatedText: '', sourceText: 'hello there', final: true, translationState: 'error' }],
+        visible: true,
+        showSource: true,
+        fontSize: 18,
+      }),
+    );
+
+    const line = document.querySelector('.overlay-line');
+    // The text is not lost, but it is clearly the source (marked + styled as such).
+    expect(line?.textContent).toContain('hello there');
+    expect(line?.textContent).toContain('⚠');
+    expect(line?.className).toContain('overlay-untranslated');
+    expect(document.querySelector('.overlay-source')).toBeNull();
+  });
+
   it('shows live speech as its own source line with the voice meter', () => {
     render(<OverlayApp />);
     act(() =>

@@ -58,6 +58,18 @@ npm run build
 (cd src-tauri && cargo check)
 ```
 
+## One app for the user (build hygiene)
+
+- `/Applications/DuoSub Desktop.app` is the **only** user-facing install. Everything under
+  `desktop/src-tauri/target/` is build output — never launch it from there.
+- `desktop/src-tauri/target/.metadata_never_index` keeps Spotlight from indexing build
+  artifacts. Without it, Spotlight/Launchpad offered a second, identical "DuoSub Desktop"
+  next to the installed one.
+- Dev runs through `npx tauri dev` (no bundle is produced). `tauri build` is release-only; if a
+  second install ever has to coexist, give it a distinct `productName`, identifier and icon
+  (`DuoSub Desktop Dev`, `com.duosub.desktop.dev`) so the two are never confusable.
+- Mount the DMG only to install, then eject it: a mounted volume is another visible copy.
+
 ## Deliberate non-goals
 
 - No per-app profiles (added complexity across three OSes for little value).

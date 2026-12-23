@@ -712,29 +712,32 @@ export const useAppStore = create<AppState>()(
         },
 
         handleEvent: (event) => {
-          if (event.seq <= get().lastSeq) return;
-          set({ lastSeq: Math.max(get().lastSeq, event.seq) });
+          const state = get();
+          if (event.seq <= state.lastSeq) return;
+          // ONE commit per event: `lastSeq` rides on the branch's own update instead of a
+          // separate set(). Every extra set() is another storage write and another
+          // subscriber render (measured: 500 finals wrote to storage 1000 times).
+          const lastSeq = Math.max(state.lastSeq, event.seq);
           switch (event.kind) {
             case 'segment': {
-              const state = get();
               const text = applyVocabulary(event.text, state.vocabulary);
               if (event.final !== true) {
                 // Partial revisions of the same utterance are a UI concern only. Keep ONE live
                 // string instead of writing every revision into the caption list / storage.
-                set({ interimText: text });
+                set({ lastSeq, interimText: text });
                 // The overlay keeps the previous line while this one grows: a multi-sentence
                 // turn stays readable instead of each sentence erasing the one before it.
                 emitCaption(text);
-                break;
+                return;
               }
               const rows = applySegment(state.rows, event, event.seq, () => text);
-              set({ rows, interimText: '' });
+              set({ lastSeq, rows, interimText: '' });
               const changed = rows.find((row) => row.seq === event.seq);
               if (changed !== undefined) {
                 if (state.settings.translationProvider !== 'none') pipeline?.schedule(changed);
                 emitCaption();
               }
-              break;
+              return;
             }
             case 'session_started':
               // NEVER trust replayed session_started frames from the bridge's ring: they describe
@@ -745,25 +748,25 @@ export const useAppStore = create<AppState>()(
               // The old session's stop event is stale during a source-toggle restart: the new
               // session is already being started and must not be hidden by the old one's death.
               if (restartInProgress) break;
-              const current = get().sessionId;
               // A source toggle restarts the session; the stop of the PREVIOUS one can arrive
               // after the new one started and used to clear the fresh session's state.
-              if (current !== '' && event.session_id !== current) break;
+              if (state.sessionId !== '' && event.session_id !== state.sessionId) break;
               desiredSession = false;
-              set({ sessionActive: false, sessionId: '' });
+              set({ lastSeq, sessionActive: false, sessionId: '' });
               // A stop that did not come from our own Stop button (another client, bridge error)
               // must not leave stale captions floating on screen.
               void get().setOverlayVisible(false);
-              break;
+              return;
             }
             case 'error':
-              set({ lastError: event.message });
-              break;
+              set({ lastSeq, lastError: event.message });
+              return;
             case 'pcm_frame':
               // Cloud-live capture path is handled by the optional cloud STT stage, not by the
               // on-device caption list. Ignored here on purpose.
               break;
           }
+          set({ lastSeq });
         },
 
         setTranslation: (rowId, text, state) => {

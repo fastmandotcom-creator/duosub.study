@@ -52,8 +52,10 @@ describe('OverlayApp', () => {
 
     const entries = document.querySelectorAll('.overlay-entry');
     expect(entries).toHaveLength(2);
-    expect(entries[1]?.getAttribute('data-overlay-newest')).toBe('true');
-    expect(entries[0]?.getAttribute('data-overlay-newest')).toBeNull();
+    // Newest first in the DOM: the column-reverse body paints it at the BOTTOM, and
+    // overflow clips the oldest instead of the line being spoken.
+    expect(entries[0]?.getAttribute('data-overlay-newest')).toBe('true');
+    expect(entries[1]?.getAttribute('data-overlay-newest')).toBeNull();
   });
 
   it('reserves the big line for the translation instead of flipping languages', () => {

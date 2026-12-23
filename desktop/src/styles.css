@@ -313,13 +313,12 @@ button.source-pill:hover { color: var(--text); border-color: var(--muted); }
 }
 /* Long captions are readable, not truncated: the body scrolls instead of clamping. */
 .overlay-body {
-  position: relative; /* entries measure their offsetTop against this scroll box */
-  flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column;
-  justify-content: center; padding: 2px 4px;
+  /* Newest-first DOM inside a column-reverse box: the newest entry sits at the bottom and
+     overflow clips the OLDEST at the top. No scrollbar - a live caption must never ask
+     the reader to scroll; the full transcript lives in the main window. */
+  flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column-reverse;
+  justify-content: flex-start; padding: 2px 4px;
 }
-.overlay-body::-webkit-scrollbar { width: 6px; }
-.overlay-body::-webkit-scrollbar-thumb { background: #ffffff2e; border-radius: 999px; }
-.overlay-body::-webkit-scrollbar-track { background: transparent; }
 .overlay-entry + .overlay-entry { margin-top: 4px; }
 .overlay-entry.live .overlay-live { color: #cfd6e4; font-style: italic; opacity: .9; }
 /* Translation failed: the source text is still shown, but never as the translation. */

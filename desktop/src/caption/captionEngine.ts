@@ -148,18 +148,6 @@ export interface OverlayCaption {
   fontSize: number;
 }
 
-/**
- * Where the floating caption window anchors after a payload.
- *
- * A growing partial is followed at its tail: the newest words are what the reader is waiting
- * for. A completed final is read from its START: the tail was already followed live, and
- * anchoring to the bottom hides the beginning of a long multi-sentence line.
- */
-export function overlayScrollAnchor(rows: readonly OverlayRow[]): 'start' | 'end' {
-  const newest = rows.at(-1);
-  return newest !== undefined && newest.final ? 'start' : 'end';
-}
-
 /** Interaction state of the caption list that must freeze automatic following. */
 export interface CaptionFollowContext {
   /** Pointer button is down inside the list (drag-select in progress). */

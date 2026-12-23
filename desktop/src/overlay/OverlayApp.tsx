@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { SourceChip } from '../components/SourceChip';
 import { translate, type Locale } from '../i18n';
 import { emitSafe, listenSafe } from '../platform/tauri';
-import { overlayScrollAnchor, type OverlayCaption } from '../caption/captionEngine';
+import type { OverlayCaption } from '../caption/captionEngine';
 import { clampGeometry, type CaptionGeometry } from './geometry';
 
 const GEOMETRY_KEY = 'duosub:caption-geometry:v2';
@@ -50,7 +50,6 @@ export function OverlayApp() {
   // a new caption payload on the next caption, which may be seconds away.
   const [fontOverride, setFontOverride] = useState<number | null>(null);
   const [sourceOverride, setSourceOverride] = useState<boolean | null>(null);
-  const bodyRef = useRef<HTMLDivElement>(null);
   const lastPayloadFont = useRef(EMPTY.fontSize);
   const lastPayloadSource = useRef(EMPTY.showSource);
   const fontSize = fontOverride ?? caption.fontSize;
@@ -141,24 +140,6 @@ export function OverlayApp() {
       setSourceOverride(null);
     }
   }, [caption.showSource]);
-
-  // Long captions: keep the newest line in view inside the scrollable body. A partial is
-  // followed at its tail; a completed final is anchored at its start, because its tail was
-  // already followed live and a long line would otherwise hide where it began.
-  const latestText = caption.rows.at(-1);
-  const scrollAnchor = overlayScrollAnchor(caption.rows);
-  useEffect(() => {
-    const el = bodyRef.current;
-    if (el === null) return;
-    if (scrollAnchor === 'start') {
-      const newest = el.querySelector<HTMLElement>('[data-overlay-newest="true"]');
-      if (newest !== null) {
-        el.scrollTop = newest.offsetTop;
-        return;
-      }
-    }
-    el.scrollTop = el.scrollHeight;
-  }, [latestText?.sourceText, latestText?.translatedText, latestText?.final, scrollAnchor]);
 
   const changeFont = (delta: number) => {
     const next = Math.min(32, Math.max(12, fontSize + delta));
@@ -262,12 +243,13 @@ export function OverlayApp() {
         </div>
         <div className="overlay-grip" title={t('moveWindow')}>⠿</div>
       </div>
-      <div className="overlay-body" ref={bodyRef}>
+      <div className="overlay-body">
         {hasCaption ? (
-          // A rolling window: the previous line stays readable while the newest one (or the live
-          // partial) grows below it, so a multi-sentence turn is never one line at a time.
-          caption.rows.map((row, index) => {
-            const newest = index === caption.rows.length - 1;
+          // A rolling window, oldest first in data but newest first in the DOM: the body is a
+          // column-reverse box, so the newest entry sits at the bottom and the oldest is what
+          // gets clipped when space runs out. A live caption never asks the reader to scroll.
+          [...caption.rows].reverse().map((row, index) => {
+            const newest = index === 0;
             const newestAttr = newest ? { 'data-overlay-newest': 'true' } : {};
             // The translation owns the big line as soon as one is coming: showing the
             // source there and replacing it a moment later is what made the window

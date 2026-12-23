@@ -6,12 +6,13 @@ import { OS_LABEL } from '../platform/os';
 import { SOURCE_LANGUAGES, supportedLanguagesFor } from '../platform/asrLanguageRegistry';
 import { invokeSafe, isTauri } from '../platform/tauri';
 
+// Model names stay as they are (brand names); only the hint is localized.
 const FAMILIES = [
-  { id: 'apple-speech', label: 'Apple Speech (on-device)', hint: 'macOS 26+ · không tải model · en/zh/ja/ko/yue' },
-  { id: 'sense-voice', label: 'SenseVoice (fast)', hint: 'Nhanh · zh/en/ja/ko/yue · không có tiếng Việt' },
-  { id: 'whisper-medium', label: 'Whisper medium', hint: '~99 ngôn ngữ, có tiếng Việt · cân bằng' },
-  { id: 'whisper-large-v3', label: 'Whisper large-v3', hint: 'Chính xác nhất · tải ~1.8 GB' },
-  { id: 'auto', label: 'Auto (SenseVoice)', hint: 'Mặc định cũ của bridge' },
+  { id: 'apple-speech', label: 'Apple Speech (on-device)', hintKey: 'familyAppleHint' },
+  { id: 'sense-voice', label: 'SenseVoice (fast)', hintKey: 'familySenseHint' },
+  { id: 'whisper-medium', label: 'Whisper medium', hintKey: 'familyWhisperMediumHint' },
+  { id: 'whisper-large-v3', label: 'Whisper large-v3', hintKey: 'familyWhisperLargeHint' },
+  { id: 'auto', label: 'Auto (SenseVoice)', hintKey: 'familyAutoHint' },
 ] as const;
 
 function Section({ title, children, subtitle }: { title: string; children: ReactNode; subtitle?: string }) {
@@ -73,20 +74,15 @@ export function SettingsView() {
       <header className="view-header">
         <div>
           <h1>{t('settingsTitle')}</h1>
-          <p className="muted">Cấu hình được lưu ngay lập tức trên máy này.</p>
+          <p className="muted">{t('settingsSavedHint')}</p>
         </div>
       </header>
 
       <Section
         title={t('captionSource')}
-        subtitle={`${OS_LABEL[host]} · ${health?.capture_backend ?? 'bridge chưa kết nối'} · ${capabilities.systemAudioCapture ? 'có capture âm thanh hệ thống' : 'chưa có backend capture hệ thống'}`}
+        subtitle={`${OS_LABEL[host]} · ${health?.capture_backend ?? t('bridgeNotConnected')} · ${capabilities.systemAudioCapture ? t('systemCaptureAvailable') : t('systemCaptureMissing')}`}
       >
-        {!capabilities.systemAudioCapture && (
-          <div className="alert info">
-            Bản port Linux đang dùng micro (cpal); backend PulseAudio/PipeWire cho âm thanh cuộc họp
-            sẽ được thêm trong bridge/src/platform.rs.
-          </div>
-        )}
+        {!capabilities.systemAudioCapture && <div className="alert info">{t('linuxMicOnlyNote')}</div>}
         <div className="field-grid">
           <label className="field">
             <span>{t('sourceLanguage')}</span>
@@ -118,10 +114,10 @@ export function SettingsView() {
                 </option>
               ))}
             </select>
-            <small>{family.hint}</small>
+            <small>{t(family.hintKey)}</small>
           </label>
         </div>
-        {appleUnsupported && <div className="alert info">Apple Speech không có trên bản macOS này — ứng dụng sẽ tự dùng Whisper medium.</div>}
+        {appleUnsupported && <div className="alert info">{t('appleSpeechUnsupported')}</div>}
         {languageBlocked && (
           <div className="alert info">
             {t('languageUnsupported')}{' '}
@@ -140,7 +136,7 @@ export function SettingsView() {
         </label>
       </Section>
 
-      <Section title={t('translator')} subtitle="Chỉ văn bản đã nhận dạng được gửi đi; audio không rời máy.">
+      <Section title={t('translator')} subtitle={t('translationPrivacyHint')}>
         <div className="field-grid">
           <label className="field">
             <span>{t('translator')}</span>
@@ -151,7 +147,7 @@ export function SettingsView() {
               <option value="google">Google Translate · free (cached)</option>
               <option value="gemini">Gemini · text streaming</option>
               <option value="openai">OpenAI · text streaming</option>
-              <option value="none">Không dịch</option>
+              <option value="none">{t('noTranslation')}</option>
             </select>
           </label>
           <label className="field">
@@ -191,18 +187,18 @@ export function SettingsView() {
         </div>
       </Section>
 
-      <Section title="Output & hotkeys">
+      <Section title={t('outputHotkeysSection')}>
         <Toggle
           checked={settings.showSource}
           onChange={(showSource) => setSettings({ showSource })}
           label={t('showSource')}
-          hint="Hiện câu gốc và bản dịch trên cùng một dòng."
+          hint={t('showSourceHint')}
         />
         <Toggle
           checked={settings.overlayEnabled}
           onChange={(overlayEnabled) => setSettings({ overlayEnabled })}
           label={t('overlay')}
-          hint="Cửa sổ trong suốt, luôn nổi trên mọi ứng dụng."
+          hint={t('overlayHint')}
         />
         <Toggle
           checked={settings.includeSourceInExport}
@@ -213,7 +209,7 @@ export function SettingsView() {
           checked={settings.hotkeysEnabled}
           onChange={(hotkeysEnabled) => setSettings({ hotkeysEnabled })}
           label={t('globalHotkeys')}
-          hint="⌥⇧C bật/tắt caption · ⌥⇧O overlay · ⌥⇧X copy"
+          hint={t('hotkeysHint')}
         />
         <Toggle
           checked={settings.autostart}
@@ -224,29 +220,30 @@ export function SettingsView() {
           checked={settings.includeMicrophone}
           onChange={(includeMicrophone) => setSettings({ includeMicrophone })}
           label={t('includeMicrophone')}
-          hint="Tắt = chỉ nghe âm thanh hệ thống (Zoom/Meet/YouTube). Mặc định tắt."
+          hint={t('includeMicHint')}
         />
         {settings.includeMicrophone && (
           <div className="field-grid mic-fields">
             <label className="field">
-              <span>Thiết bị micro</span>
+              <span>{t('micDevice')}</span>
               <select
                 value={settings.micDevice}
                 onFocus={() => void useAppStore.getState().loadMicDevices()}
                 onChange={(e) => setSettings({ micDevice: e.target.value })}
               >
                 <option value="">
-                  Mặc định hệ thống{micDeviceName !== '' ? ` (${micDeviceName})` : ''}
+                  {t('systemDefault')}
+                  {micDeviceName !== '' ? ` (${micDeviceName})` : ''}
                 </option>
                 {micDevices.map((device) => (
                   <option key={device} value={device}>{device}</option>
                 ))}
               </select>
-              <small>Đổi thiết bị thì bấm Dừng rồi Bắt đầu lại để áp dụng.</small>
+              <small>{t('micDeviceChangeHint')}</small>
             </label>
             {micVolume !== null && (
               <label className="field">
-                <span>Âm lượng micro ({micVolume}%)</span>
+                <span>{t('micVolume')} ({micVolume}%)</span>
                 <input
                   type="range"
                   min={0}
@@ -258,7 +255,7 @@ export function SettingsView() {
                     void invokeSafe('set_mic_volume', { volume });
                   }}
                 />
-                <small>Chỉnh mức thu của micro đang chọn trong macOS.</small>
+                <small>{t('micVolumeHint')}</small>
               </label>
             )}
           </div>
@@ -267,13 +264,13 @@ export function SettingsView() {
           checked={settings.fallbackToMicrophone}
           onChange={(fallbackToMicrophone) => setSettings({ fallbackToMicrophone })}
           label={t('fallbackToMicrophone')}
-          hint="Tắt = báo lỗi thay vì tự chuyển sang micro. Mặc định tắt."
+          hint={t('fallbackMicHint')}
         />
         <Toggle
           checked={settings.keepHistory}
           onChange={(keepHistory) => setSettings({ keepHistory })}
           label={t('keepHistory')}
-          hint="Tối đa 3 phiên × 40 câu. Tắt = không ghi localStorage."
+          hint={t('keepHistoryHint')}
         />
         <label className="field narrow">
           <span>{t('fontSize')}: {settings.fontSize}px</span>
@@ -294,10 +291,18 @@ export function SettingsView() {
         </label>
       </Section>
 
-      <Section title={t('vocabulary')} subtitle="Tên riêng và thuật ngữ được thay thế trước khi dịch.">
+      <Section title={t('vocabulary')} subtitle={t('vocabHint')}>
         <div className="vocab-add">
-          <input placeholder="Từ gốc (vd. Fumihiko)" value={from} onChange={(e) => setFrom(e.target.value)} />
-          <input placeholder="Thay thành (vd. Phú Hào)" value={to} onChange={(e) => setTo(e.target.value)} />
+          <input
+            placeholder={t('vocabOriginalPlaceholder')}
+            value={from}
+            onChange={(e) => setFrom(e.target.value)}
+          />
+          <input
+            placeholder={t('vocabReplacementPlaceholder')}
+            value={to}
+            onChange={(e) => setTo(e.target.value)}
+          />
           <button
             className="button primary"
             onClick={() => {
@@ -307,11 +312,11 @@ export function SettingsView() {
               setTo('');
             }}
           >
-            + Thêm
+            + {t('add')}
           </button>
         </div>
         <div className="vocab-list">
-          {vocabulary.length === 0 ? <p className="muted">Chưa có từ nào.</p> : vocabulary.map((entry) => (
+          {vocabulary.length === 0 ? <p className="muted">{t('vocabEmpty')}</p> : vocabulary.map((entry) => (
             <div className="vocab-row" key={entry.id}>
               <input
                 type="checkbox"

@@ -58,7 +58,7 @@ export function HistoryView() {
       <header className="view-header">
         <div>
           <h1>{t('historyTitle')}</h1>
-          <p className="muted">{sessions.length} phiên đã lưu trên máy này.</p>
+          <p className="muted">{sessions.length} {t('sessionsSaved')}</p>
         </div>
         <div className="header-actions">
           <input className="search" placeholder={t('search')} value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -68,7 +68,7 @@ export function HistoryView() {
 
       <section className="settings-section">
         <div className="section-head">
-          <h2>Phiên hiện tại</h2>
+          <h2>{t('currentSession')}</h2>
           <p className="muted">{rows.length} {t('utterances')}</p>
         </div>
         <div className="section-body">

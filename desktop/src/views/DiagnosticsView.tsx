@@ -31,7 +31,7 @@ export function DiagnosticsView() {
       <header className="view-header">
         <div>
           <h1>{t('diagnosticsTitle')}</h1>
-          <p className="muted">Một cú chạm để copy đủ trạng thái bridge, quyền và cấu hình.</p>
+          <p className="muted">{t('diagnosticsHint')}</p>
         </div>
         <div className="header-actions">
           <button className="button primary" onClick={() => void writeTextToClipboard(report)}>{t('copyReport')}</button>
@@ -51,9 +51,7 @@ export function DiagnosticsView() {
         <div className="section-body">
           <code className="code-block">{installHintFor(host).command ?? installHintFor(host).note}</code>
           <p className="muted">
-            {host === 'macos'
-              ? 'Log bridge: ~/Library/Logs/duosub-bridge.log'
-              : `Host: ${OS_LABEL[host]} · log do bridge ghi theo OS tương ứng.`}
+            {host === 'macos' ? t('bridgeLogPath') : `${OS_LABEL[host]} · ${t('bridgeLogPerOs')}`}
           </p>
         </div>
       </section>

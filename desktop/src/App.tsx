@@ -83,7 +83,7 @@ function Onboarding() {
                     })
                   }
                 />
-                <small>Audio không rời máy; chỉ câu văn bản đã nhận dạng được gửi để dịch.</small>
+                <small>{t('audioStaysLocal')}</small>
               </label>
             )}
           </div>
@@ -94,10 +94,7 @@ function Onboarding() {
             <h2>{t('onboarding2')}</h2>
             <div className="permission-card">
               <div className="permission-icon">🔒</div>
-              <p>
-                macOS cần quyền <strong>Screen &amp; System Audio Recording</strong> để bridge nghe được
-                âm thanh từ Zoom, Meet, Teams… Chỉ cần cấp một lần.
-              </p>
+              <p>{t('permissionMacosBody')}</p>
               <button className="button primary" onClick={() => void openPermissions()}>
                 {t('openSettings')}
               </button>
@@ -115,7 +112,7 @@ function Onboarding() {
               <li>ASR: {settings.family}</li>
               <li>{t('sourceLanguage')}: {settings.language}</li>
               <li>{t('translationLabel')}: {settings.targetLanguage} ({settings.translationProvider})</li>
-              <li>⌥⇧C — bật/tắt phụ đề · ⌥⇧O — overlay</li>
+              <li>{t('hotkeySummary')}</li>
             </ul>
           </div>
         )}

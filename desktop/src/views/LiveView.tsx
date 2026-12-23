@@ -30,6 +30,7 @@ export function LiveView() {
   const host = useAppStore((s) => s.host);
   const capabilities = useAppStore((s) => s.capabilities);
   const openPermissions = useAppStore((s) => s.openPermissionSettings);
+  const retryBridge = useAppStore((s) => s.retryBridge);
   const t = (key: Parameters<typeof translate>[1]) => translate(settings.locale, key);
 
   const permissionDenied = settings.includeSystem && health?.system_audio === 'denied' && capabilities.permissionPane;
@@ -46,7 +47,10 @@ export function LiveView() {
       <SessionPanel />
       <SourceMatrix />
 
-      {connection === 'offline' && (
+      {(connection === 'offline' || connection === 'reconnecting') && health === null && (
+        // Reachable-bridge is the one fact this alert needs. A reconnecting stream with no
+        // health is still "the bridge is not answering", so the install/retry path must show
+        // instead of only the raw error line.
         <div className="alert warning">
           <div>
             <strong>{t('bridgeMissing')}</strong>
@@ -62,6 +66,9 @@ export function LiveView() {
             <a className="button ghost" href={install.url} target="_blank" rel="noreferrer">
               {t('installBridge')}
             </a>
+            <button className="button ghost" onClick={() => void retryBridge()}>
+              {t('retry')}
+            </button>
           </div>
         </div>
       )}

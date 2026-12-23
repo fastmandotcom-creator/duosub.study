@@ -95,6 +95,8 @@ export interface AppState {
   setSettings: (patch: Partial<Settings>) => void;
   finishOnboarding: () => void;
   refreshHealth: () => Promise<void>;
+  /** Manual retry after the bridge was unreachable: may spawn it again. */
+  retryBridge: () => Promise<void>;
   start: () => Promise<void>;
   stop: () => Promise<void>;
   selectFamily: (family: string) => Promise<void>;
@@ -468,6 +470,13 @@ export const useAppStore = create<AppState>()(
               connection: error instanceof BridgeCallError ? 'offline' : 'error',
             });
           }
+        },
+
+        retryBridge: async () => {
+          // The once-per-run latch keeps the AUTOMATIC poll from spamming spawns;
+          // a user asking again is a new attempt, not a spam.
+          bridgeSpawnAttempted = false;
+          await get().refreshHealth();
         },
 
         start: async () => {

@@ -5,6 +5,8 @@ import {
   groupForReading,
   MAX_UNGROUPED_BLOCK_MS,
   overlayRows,
+  overlayScrollAnchor,
+  shouldHoldCaptionFollow,
   rowId,
   setTranslation,
   speakerBadge,
@@ -115,6 +117,19 @@ describe('caption engine', () => {
       [3],
       [4],
     ]);
+  });
+
+  it('follows a partial at its tail and a completed final from its start', () => {
+    let rows: readonly CaptionRow[] = applySegment([], segment({ segment_id: 1, final: true }), 1);
+    expect(overlayScrollAnchor(overlayRows(rows))).toBe('start');
+    expect(overlayScrollAnchor(overlayRows(rows, 'still growing'))).toBe('end');
+    expect(overlayScrollAnchor([])).toBe('end');
+  });
+
+  it('holds automatic following while the reader is selecting or copying', () => {
+    expect(shouldHoldCaptionFollow({ pointerDown: false, hasSelection: false })).toBe(false);
+    expect(shouldHoldCaptionFollow({ pointerDown: true, hasSelection: false })).toBe(true);
+    expect(shouldHoldCaptionFollow({ pointerDown: false, hasSelection: true })).toBe(true);
   });
 
   it('keeps the previous line in the overlay window while a partial grows', () => {

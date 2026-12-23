@@ -313,6 +313,7 @@ button.source-pill:hover { color: var(--text); border-color: var(--muted); }
 }
 /* Long captions are readable, not truncated: the body scrolls instead of clamping. */
 .overlay-body {
+  position: relative; /* entries measure their offsetTop against this scroll box */
   flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column;
   justify-content: center; padding: 2px 4px;
 }

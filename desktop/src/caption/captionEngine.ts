@@ -147,6 +147,36 @@ export interface OverlayCaption {
 }
 
 /**
+ * Where the floating caption window anchors after a payload.
+ *
+ * A growing partial is followed at its tail: the newest words are what the reader is waiting
+ * for. A completed final is read from its START: the tail was already followed live, and
+ * anchoring to the bottom hides the beginning of a long multi-sentence line.
+ */
+export function overlayScrollAnchor(rows: readonly OverlayRow[]): 'start' | 'end' {
+  const newest = rows.at(-1);
+  return newest !== undefined && newest.final ? 'start' : 'end';
+}
+
+/** Interaction state of the caption list that must freeze automatic following. */
+export interface CaptionFollowContext {
+  /** Pointer button is down inside the list (drag-select in progress). */
+  pointerDown: boolean;
+  /** Text inside the list is selected (the reader is copying). */
+  hasSelection: boolean;
+}
+
+/**
+ * Whether the caption list must stop following the newest line.
+ *
+ * The rows keep streaming while the reader copies text; auto-scrolling under a live
+ * selection moves the content out from under the drag and loses the selection's anchor.
+ */
+export function shouldHoldCaptionFollow(context: CaptionFollowContext): boolean {
+  return context.pointerDown || context.hasSelection;
+}
+
+/**
  * The rolling window the caption overlay shows: the newest finalized rows, with the live partial
  * taking the last slot while it grows. Keeping the previous line on screen is what makes a
  * multi-sentence turn readable instead of each sentence erasing the one before it.

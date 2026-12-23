@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { SourceChip } from '../components/SourceChip';
 import { emitSafe, listenSafe } from '../platform/tauri';
-import type { OverlayCaption } from '../caption/captionEngine';
+import { overlayScrollAnchor, type OverlayCaption } from '../caption/captionEngine';
 import { clampGeometry, type CaptionGeometry } from './geometry';
 
 const GEOMETRY_KEY = 'duosub:caption-geometry:v2';
@@ -127,12 +127,23 @@ export function OverlayApp() {
     }
   }, [caption.showSource]);
 
-  // Long captions: keep the newest line in view inside the scrollable body.
+  // Long captions: keep the newest line in view inside the scrollable body. A partial is
+  // followed at its tail; a completed final is anchored at its start, because its tail was
+  // already followed live and a long line would otherwise hide where it began.
   const latestText = caption.rows.at(-1);
+  const scrollAnchor = overlayScrollAnchor(caption.rows);
   useEffect(() => {
     const el = bodyRef.current;
-    if (el !== null) el.scrollTop = el.scrollHeight;
-  }, [latestText?.sourceText, latestText?.translatedText]);
+    if (el === null) return;
+    if (scrollAnchor === 'start') {
+      const newest = el.querySelector<HTMLElement>('[data-overlay-newest="true"]');
+      if (newest !== null) {
+        el.scrollTop = newest.offsetTop;
+        return;
+      }
+    }
+    el.scrollTop = el.scrollHeight;
+  }, [latestText?.sourceText, latestText?.translatedText, latestText?.final, scrollAnchor]);
 
   const changeFont = (delta: number) => {
     const next = Math.min(32, Math.max(12, fontSize + delta));
@@ -209,7 +220,11 @@ export function OverlayApp() {
           caption.rows.map((row, index) => {
             const newest = index === caption.rows.length - 1;
             return (
-              <div className={`overlay-entry${newest ? '' : ' previous'}`} key={`${index}-${row.final ? 'final' : 'partial'}`}>
+              <div
+                className={`overlay-entry${newest ? '' : ' previous'}`}
+                key={`${index}-${row.final ? 'final' : 'partial'}`}
+                {...(newest ? { 'data-overlay-newest': 'true' } : {})}
+              >
                 <div className="overlay-line">{row.translatedText || row.sourceText}</div>
                 {newest && showSource && row.translatedText !== '' && (
                   <div className="overlay-source">{row.sourceText}</div>

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { translate } from '../i18n';
 import { formatTimestamp } from '../history/export';
-import { groupForReading, speakerBadge } from '../caption/captionEngine';
+import { groupForReading, shouldHoldCaptionFollow, speakerBadge } from '../caption/captionEngine';
 import { useAppStore } from '../store/useAppStore';
 import { SourceChip } from './SourceChip';
 
@@ -23,13 +23,35 @@ export function CaptionPanel() {
   const listRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
   const [stickToBottom, setStickToBottom] = useState(true);
+  // Copying the transcript is a first-class use of this list: a drag-select or a live
+  // selection must never be scrolled out from under the reader by the next caption.
+  const [pointerDown, setPointerDown] = useState(false);
+  const [hasSelection, setHasSelection] = useState(false);
 
-  // Follow the newest caption, but stop the moment the user scrolls up — never yank the list
-  // out from under someone who is reading; offer "Mới nhất" to jump back down instead.
+  useEffect(() => {
+    const onSelectionChange = () => {
+      const list = listRef.current;
+      const selection = window.getSelection();
+      setHasSelection(
+        list !== null &&
+          selection !== null &&
+          !selection.isCollapsed &&
+          selection.anchorNode !== null &&
+          list.contains(selection.anchorNode),
+      );
+    };
+    document.addEventListener('selectionchange', onSelectionChange);
+    return () => document.removeEventListener('selectionchange', onSelectionChange);
+  }, []);
+
+  const holdFollow = shouldHoldCaptionFollow({ pointerDown, hasSelection });
+
+  // Follow the newest caption, but stop the moment the user scrolls up or interacts with the
+  // list — never yank it out from under someone who is reading; offer "Mới nhất" to jump back.
   useEffect(() => {
     const list = listRef.current;
-    if (list !== null && stickRef.current) list.scrollTop = list.scrollHeight;
-  }, [rows.length, interimText]);
+    if (list !== null && stickRef.current && !holdFollow) list.scrollTop = list.scrollHeight;
+  }, [rows.length, interimText, holdFollow]);
 
   const onListScroll = () => {
     const list = listRef.current;
@@ -64,7 +86,14 @@ export function CaptionPanel() {
           </button>
         </div>
       </div>
-      <div className="caption-list" ref={listRef} onScroll={onListScroll}>
+      <div
+        className="caption-list"
+        ref={listRef}
+        onScroll={onListScroll}
+        onPointerDown={() => setPointerDown(true)}
+        onPointerUp={() => setPointerDown(false)}
+        onPointerLeave={() => setPointerDown(false)}
+      >
         {visible.length === 0 && interimText === '' ? (
           <div className="empty-state">
             <div className="empty-icon">◉</div>

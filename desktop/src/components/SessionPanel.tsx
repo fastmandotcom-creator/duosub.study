@@ -16,6 +16,7 @@ export function SessionPanel() {
   const sessionStartedAt = useAppStore((s) => s.sessionStartedAt);
   const starting = useAppStore((s) => s.starting);
   const health = useAppStore((s) => s.health);
+  const connection = useAppStore((s) => s.connection);
   const settings = useAppStore((s) => s.settings);
   const start = useAppStore((s) => s.start);
   const stop = useAppStore((s) => s.stop);
@@ -32,13 +33,18 @@ export function SessionPanel() {
   const live = sessionActive && health?.session?.active === true;
   const names = enabledSources(settings).map((source) => t(source.labelKey));
   const noSources = names.length === 0;
+  // No health while the stream is down = the bridge is not answering. Starting would
+  // only reproduce the same error, so the switch waits for the recovery path instead.
+  const bridgeDown = health === null && (connection === 'offline' || connection === 'reconnecting');
   const status = starting
     ? t('startingCaptions')
     : live
       ? `${t('listening')}: ${names.join(' · ')} · ${formatElapsed(now - sessionStartedAt)}`
-      : noSources
-        ? t('noSourcesHint')
-        : t('idleStatus');
+      : bridgeDown
+        ? t('bridgeMissing')
+        : noSources
+          ? t('noSourcesHint')
+          : t('idleStatus');
 
   return (
     <section className="control-card session-panel" aria-label={t('sessionSection')}>
@@ -54,15 +60,28 @@ export function SessionPanel() {
           className={`button master-toggle ${sessionActive ? 'danger' : 'primary'}`}
           // With no source selected there is nothing to listen to; the toggle is disabled so it
           // cannot silently pick a source behind the user's back. Picking a pill enables it.
-          disabled={starting || (!sessionActive && noSources)}
-          title={!sessionActive && noSources ? t('pickOneSource') : undefined}
+          // A dead bridge disables it too: the click could only fail.
+          disabled={starting || (!sessionActive && (noSources || bridgeDown))}
+          title={
+            !sessionActive && bridgeDown
+              ? t('bridgeMissingHint')
+              : !sessionActive && noSources
+                ? t('pickOneSource')
+                : undefined
+          }
           aria-pressed={sessionActive}
           onClick={() => void (sessionActive ? stop() : start())}
         >
           {starting ? t('startingCaptions') : sessionActive ? `■ ${t('stop')}` : `▶ ${t('start')}`}
         </button>
         <small className="session-hint">
-          {sessionActive ? t('sessionHintOn') : noSources ? t('noSourcesHint') : t('sessionHintOff')}
+          {sessionActive
+            ? t('sessionHintOn')
+            : bridgeDown
+              ? t('bridgeMissingHint')
+              : noSources
+                ? t('noSourcesHint')
+                : t('sessionHintOff')}
         </small>
       </div>
     </section>

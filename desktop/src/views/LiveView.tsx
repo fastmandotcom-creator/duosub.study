@@ -35,6 +35,10 @@ export function LiveView() {
 
   const permissionDenied = settings.includeSystem && health?.system_audio === 'denied' && capabilities.permissionPane;
   const install = installHintFor(host);
+  // The bridge is not answering. One fact, used by both the recovery alert and the
+  // error line, so the same message is never shown twice.
+  const bridgeUnreachable =
+    health === null && (connection === 'offline' || connection === 'reconnecting');
   const modelLabel = health === null ? t('bridgeMissing') : (MODEL_LABELS[health.model_id] ?? health.model_id);
 
   return (
@@ -47,7 +51,7 @@ export function LiveView() {
       <SessionPanel />
       <SourceMatrix />
 
-      {(connection === 'offline' || connection === 'reconnecting') && health === null && (
+      {bridgeUnreachable && (
         // Reachable-bridge is the one fact this alert needs. A reconnecting stream with no
         // health is still "the bridge is not answering", so the install/retry path must show
         // instead of only the raw error line.
@@ -83,7 +87,9 @@ export function LiveView() {
         </div>
       )}
 
-      {lastError !== '' && (
+      {lastError !== '' && !bridgeUnreachable && (
+        // While the bridge is unreachable the alert above already says it (and offers the
+        // fix); repeating lastError underneath is noise, not information.
         <div className="alert error">
           <strong>{t('error')}</strong> {lastError}
         </div>

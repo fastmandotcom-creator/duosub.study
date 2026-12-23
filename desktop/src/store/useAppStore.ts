@@ -3,6 +3,12 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 import type { BridgeEvent, HealthResponse, StartResult } from '@duosub/caption-contract';
 import { BridgeClient, BridgeCallError, type BridgeConnectionState } from '../bridge/BridgeClient';
 import {
+  INITIAL_BRIDGE_SPAWN_STATE,
+  recordBridgeSpawn,
+  shouldAttemptBridgeSpawn,
+  type BridgeSpawnState,
+} from '../bridge/bridgeSpawnPolicy';
+import {
   applySegment,
   overlayRows,
   setTranslation,
@@ -162,7 +168,8 @@ let unsubscribeStream: (() => void) | null = null;
 let healthTimer: ReturnType<typeof setInterval> | null = null;
 let pipeline: TranslationPipeline | null = null;
 let currentTranslator: Translator | null = null;
-let bridgeSpawnAttempted = false;
+// Bounded supervisor state for the bridge this app spawns (see bridgeSpawnPolicy).
+let bridgeSpawnState: BridgeSpawnState = INITIAL_BRIDGE_SPAWN_STATE;
 let leaseTimer: ReturnType<typeof setInterval> | null = null;
 /**
  * The user wants captions running. Set on a successful start, cleared by stop() or a bridge
@@ -425,6 +432,8 @@ export const useAppStore = create<AppState>()(
           try {
             const health = await client.health();
             const host = detectHostOS(health.platform);
+            // A bridge that answers earns a fresh restart budget for its next death.
+            bridgeSpawnState = INITIAL_BRIDGE_SPAWN_STATE;
             set({
               health,
               connection: 'online',
@@ -450,14 +459,17 @@ export const useAppStore = create<AppState>()(
             }
             return;
           } catch (error) {
-            // First offline tick: ask the native shell to spawn the bundled/local bridge once.
-            if (!bridgeSpawnAttempted) {
-              bridgeSpawnAttempted = true;
+            // Supervise the bridge we own: a bounded backoff ladder restarts it after
+            // a crash instead of leaving the app offline until the user restarts it.
+            const now = Date.now();
+            if (shouldAttemptBridgeSpawn(bridgeSpawnState, now)) {
+              bridgeSpawnState = recordBridgeSpawn(bridgeSpawnState, now);
               const started = await invokeSafe<string>('start_bridge');
               if (started !== null) {
                 await new Promise((resolve) => setTimeout(resolve, 700));
                 try {
                   const health = await client.health();
+                  bridgeSpawnState = INITIAL_BRIDGE_SPAWN_STATE;
                   set({ health, connection: 'online', lastError: '' });
                   return;
                 } catch {
@@ -473,9 +485,8 @@ export const useAppStore = create<AppState>()(
         },
 
         retryBridge: async () => {
-          // The once-per-run latch keeps the AUTOMATIC poll from spamming spawns;
-          // a user asking again is a new attempt, not a spam.
-          bridgeSpawnAttempted = false;
+          // A user asking again gets a fresh ladder: that is not a crash loop.
+          bridgeSpawnState = INITIAL_BRIDGE_SPAWN_STATE;
           await get().refreshHealth();
         },
 

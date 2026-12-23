@@ -68,6 +68,9 @@ npm run build
 - Dev runs through `npx tauri dev` (no bundle is produced). `tauri build` is release-only; if a
   second install ever has to coexist, give it a distinct `productName`, identifier and icon
   (`DuoSub Desktop Dev`, `com.duosub.desktop.dev`) so the two are never confusable.
+- **Sign local builds with a stable identity** (`APPLE_SIGNING_IDENTITY="DuoSub Bridge Signing"
+  npm run tauri build`): an ad-hoc signature changes on every rebuild, and macOS then treats
+  each build as a different app and drops its Screen & System Audio Recording grant.
 - Mount the DMG only to install, then eject it: a mounted volume is another visible copy.
 
 ## Deliberate non-goals

@@ -96,7 +96,10 @@ pub fn run() {
                         let _ = app.emit("duosub:start-stop", ());
                     }
                     "overlay" => {
-                        let _ = commands::toggle_caption_window(app.clone());
+                        // Go through the webview: it owns `overlayVisible`, so the check
+                        // mark and the window can never disagree (the store invokes
+                        // show_overlay itself).
+                        let _ = app.emit("duosub:toggle-overlay", ());
                     }
                     "copy" => {
                         let _ = app.emit("duosub:copy-transcript", ());
@@ -115,7 +118,8 @@ pub fn run() {
                     } = event
                     {
                         let app = tray.app_handle();
-                        let _ = commands::toggle_caption_window(app.clone());
+                        // Same path as the menu item and the hotkey: one owner of the flag.
+                        let _ = app.emit("duosub:toggle-overlay", ());
                     }
                 });
             if let Some(icon) = app.default_window_icon().cloned() {

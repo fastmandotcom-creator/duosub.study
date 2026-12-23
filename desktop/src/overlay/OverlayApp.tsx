@@ -268,16 +268,43 @@ export function OverlayApp() {
           // partial) grows below it, so a multi-sentence turn is never one line at a time.
           caption.rows.map((row, index) => {
             const newest = index === caption.rows.length - 1;
+            const newestAttr = newest ? { 'data-overlay-newest': 'true' } : {};
+            // The translation owns the big line as soon as one is coming: showing the
+            // source there and replacing it a moment later is what made the window
+            // flip between languages. Source stays in its own small line.
+            const translated =
+              row.translatedText !== '' ||
+              row.translationState === 'pending' ||
+              row.translationState === 'streaming';
+            if (!row.final) {
+              // Live speech is the source language by definition (it is not translated
+              // yet): a quiet line at the bottom, with the voice meter.
+              return (
+                <div className="overlay-entry live" key={`${index}-live`} {...newestAttr}>
+                  <div className="overlay-live">
+                    <span className="overlay-eq" aria-hidden="true">
+                      <i />
+                      <i />
+                      <i />
+                    </span>
+                    {row.sourceText}
+                  </div>
+                </div>
+              );
+            }
             return (
               <div
                 className={`overlay-entry${newest ? '' : ' previous'}`}
-                key={`${index}-${row.final ? 'final' : 'partial'}`}
-                {...(newest ? { 'data-overlay-newest': 'true' } : {})}
+                key={`${index}-final`}
+                {...newestAttr}
               >
-                <div className="overlay-line">{row.translatedText || row.sourceText}</div>
-                {newest && showSource && row.translatedText !== '' && (
-                  <div className="overlay-source">{row.sourceText}</div>
-                )}
+                <div className="overlay-line">{translated ? row.translatedText || '…' : row.sourceText}</div>
+                {showSource &&
+                  translated &&
+                  row.sourceText !== '' &&
+                  row.sourceText !== row.translatedText && (
+                    <div className="overlay-source">{row.sourceText}</div>
+                  )}
               </div>
             );
           })

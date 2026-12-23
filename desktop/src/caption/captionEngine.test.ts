@@ -132,6 +132,14 @@ describe('caption engine', () => {
     expect(shouldHoldCaptionFollow({ pointerDown: false, hasSelection: true })).toBe(true);
   });
 
+  it('carries the translation state into the overlay window', () => {
+    let rows: readonly CaptionRow[] = applySegment([], segment({ segment_id: 1, final: true }), 1);
+    rows = setTranslation(rows, rows[0]!.id, 'xin chào', 'done');
+    const overlay = overlayRows(rows);
+    expect(overlay[0]?.translatedText).toBe('xin chào');
+    expect(overlay[0]?.translationState).toBe('done');
+  });
+
   it('keeps the previous line in the overlay window while a partial grows', () => {
     let rows: readonly CaptionRow[] = applySegment([], segment({ segment_id: 1, final: true, text: 'one' }), 1);
     expect(overlayRows(rows).map((row) => row.sourceText)).toEqual(['one']);

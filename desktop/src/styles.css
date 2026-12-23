@@ -321,6 +321,14 @@ button.source-pill:hover { color: var(--text); border-color: var(--muted); }
 .overlay-body::-webkit-scrollbar-thumb { background: #ffffff2e; border-radius: 999px; }
 .overlay-body::-webkit-scrollbar-track { background: transparent; }
 .overlay-entry + .overlay-entry { margin-top: 4px; }
+.overlay-entry.live .overlay-live { color: #cfd6e4; font-style: italic; opacity: .9; }
+/* Voice meter: three bars while speech is in progress (the only state that animates). */
+.overlay-eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 10px; margin-right: 6px; vertical-align: middle; }
+.overlay-eq i { width: 2px; border-radius: 999px; background: currentColor; transform-origin: bottom; animation: overlay-eq 900ms ease-in-out infinite; }
+.overlay-eq i:nth-child(1) { height: 6px; }
+.overlay-eq i:nth-child(2) { height: 10px; animation-delay: 150ms; }
+.overlay-eq i:nth-child(3) { height: 7px; animation-delay: 300ms; }
+@keyframes overlay-eq { 0%, 100% { transform: scaleY(.35); } 50% { transform: scaleY(1); } }
 .overlay-entry.previous .overlay-line { opacity: .6; font-weight: 500; }
 .overlay-line { font-weight: 650; text-shadow: 0 2px 8px #000; overflow-wrap: anywhere; }
 .overlay-source { font-size: .72em; color: #aab3c5; margin-top: 3px; overflow-wrap: anywhere; }

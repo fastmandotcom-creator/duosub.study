@@ -134,6 +134,8 @@ export interface OverlayRow {
   translatedText: string;
   sourceText: string;
   final: boolean;
+  /** Whether the translation is still coming: the overlay reserves its slot. */
+  translationState: TranslationState;
   source?: string;
   origin?: string;
 }
@@ -186,12 +188,19 @@ export function overlayRows(rows: readonly CaptionRow[], partialText = ''): Over
     translatedText: row.translatedText,
     sourceText: row.sourceText,
     final: row.final,
+    translationState: row.translationState,
     ...(row.source !== undefined ? { source: row.source } : {}),
     ...(row.origin !== undefined ? { origin: row.origin } : {}),
   });
   const window = rows.slice(-OVERLAY_ROWS).map(toOverlay);
   if (partialText.trim() === '') return window;
-  const partial: OverlayRow = { translatedText: partialText, sourceText: partialText, final: false };
+  // In-progress speech has no translation yet: it stays the source line.
+  const partial: OverlayRow = {
+    translatedText: partialText,
+    sourceText: partialText,
+    final: false,
+    translationState: 'none',
+  };
   return [...window.slice(-(OVERLAY_ROWS - 1)), partial];
 }
 

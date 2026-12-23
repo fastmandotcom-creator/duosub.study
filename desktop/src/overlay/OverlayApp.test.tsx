@@ -41,8 +41,8 @@ describe('OverlayApp', () => {
     act(() =>
       mocked.captionListener?.({
         rows: [
-          { translatedText: '', sourceText: 'dòng cũ', final: true },
-          { translatedText: '', sourceText: 'dòng mới', final: false },
+          { translatedText: 'dòng cũ đã dịch', sourceText: 'old line', final: true, translationState: 'done' },
+          { translatedText: '', sourceText: 'dòng mới', final: false, translationState: 'none' },
         ],
         visible: true,
         showSource: true,
@@ -54,5 +54,45 @@ describe('OverlayApp', () => {
     expect(entries).toHaveLength(2);
     expect(entries[1]?.getAttribute('data-overlay-newest')).toBe('true');
     expect(entries[0]?.getAttribute('data-overlay-newest')).toBeNull();
+  });
+
+  it('reserves the big line for the translation instead of flipping languages', () => {
+    render(<OverlayApp />);
+    const push = (row: Record<string, unknown>) =>
+      act(() =>
+        mocked.captionListener?.({
+          rows: [row],
+          visible: true,
+          showSource: true,
+          fontSize: 18,
+        }),
+      );
+
+    // Translation still coming: the source must NOT occupy (and then leave) the big slot.
+    push({ translatedText: '', sourceText: 'hello there', final: true, translationState: 'pending' });
+    expect(document.querySelector('.overlay-line')?.textContent).toBe('…');
+    expect(document.querySelector('.overlay-source')?.textContent).toBe('hello there');
+
+    // Translation landed: same slots, only the big line changes.
+    push({ translatedText: 'xin chào', sourceText: 'hello', final: true, translationState: 'done' });
+    expect(document.querySelector('.overlay-line')?.textContent).toBe('xin chào');
+    expect(document.querySelector('.overlay-source')?.textContent).toBe('hello');
+  });
+
+  it('shows live speech as its own source line with the voice meter', () => {
+    render(<OverlayApp />);
+    act(() =>
+      mocked.captionListener?.({
+        rows: [{ translatedText: 'hello wor', sourceText: 'hello wor', final: false, translationState: 'none' }],
+        visible: true,
+        showSource: true,
+        fontSize: 18,
+      }),
+    );
+
+    // Never in the translation slot: the big line only ever holds the target language.
+    expect(document.querySelector('.overlay-line')).toBeNull();
+    expect(document.querySelector('.overlay-live')?.textContent).toContain('hello wor');
+    expect(document.querySelector('.overlay-eq')).toBeTruthy();
   });
 });

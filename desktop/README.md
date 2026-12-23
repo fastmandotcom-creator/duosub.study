@@ -62,9 +62,10 @@ npm run build
 
 - `/Applications/DuoSub Desktop.app` is the **only** user-facing install. Everything under
   `desktop/src-tauri/target/` is build output — never launch it from there.
-- `desktop/src-tauri/target/.metadata_never_index` keeps Spotlight from indexing build
-  artifacts. Without it, Spotlight/Launchpad offered a second, identical "DuoSub Desktop"
-  next to the installed one.
+- The bundle under `target/release/bundle/` is disposable: **remove it after installing**
+  (`rm -rf desktop/src-tauri/target/release/bundle/macos`), otherwise Spotlight/Launchpad lists
+  it as a second, identical "DuoSub Desktop" next to the installed one. A
+  `.metadata_never_index` marker does not remove an entry that was already indexed.
 - Dev runs through `npx tauri dev` (no bundle is produced). `tauri build` is release-only; if a
   second install ever has to coexist, give it a distinct `productName`, identifier and icon
   (`DuoSub Desktop Dev`, `com.duosub.desktop.dev`) so the two are never confusable.
